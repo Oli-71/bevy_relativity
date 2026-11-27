@@ -2,10 +2,20 @@ use std::f32::consts::PI;
 
 use bevy::{color::palettes::tailwind::*, picking::pointer::PointerInteraction, prelude::*};
 
+mod relativity;
+
+use relativity::Flight;
+
+#[derive(Resource, Default)]
+struct Simulation {
+    flight: Flight,
+}
+
 fn main() {
     App::new()
         // MeshPickingPlugin is not a default plugin
         .add_plugins((DefaultPlugins, MeshPickingPlugin))
+        .init_resource::<Simulation>()
         .add_systems(Startup, setup_scene)
         .add_systems(Update, (draw_mesh_intersections, rotate))
         .run();
