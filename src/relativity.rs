@@ -1,4 +1,4 @@
-use bevy::math::ops::{atanh, sqrt};
+use bevy::math::ops::{atanh, asinh, sqrt};
 use std::ops::Range;
 
 fn gamma(v: f32, c: f32) -> f32 {
@@ -35,7 +35,7 @@ fn tau(t_phase: f32, a: f32, v0: f32, c: f32) -> f32 {
     if a == 0. {
         return t_phase / gamma(v0, c);
     }
-    c / a * (a * t_phase / c + gamma(v0, c) * v0 / c).asinh() - rapidity(v0, c)
+    c / a * (asinh(a * t_phase / c + gamma(v0, c) * v0 / c) - rapidity(v0, c))
 }
 
 // Intersection of spaceship's Simultaneity line with Earth's time axis
@@ -242,6 +242,9 @@ impl Flight {
     }
     pub fn time_Earth(&self) -> f32 {
         self.t_earth
+    }
+    pub fn phase_data(&self) -> (f32,f32,f32,f32) {
+        (self.t_phase, self.a, self.v0 ,self.tau_phase)
     }
 }
 

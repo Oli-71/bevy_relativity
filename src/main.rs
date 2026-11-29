@@ -78,6 +78,7 @@ fn setup_scene(
     let num_shapes = shapes.len();
 
     // Spawn the shapes. The meshes will be pickable by default.
+    /*
     for (i, shape) in shapes.into_iter().enumerate() {
         commands
             .spawn((
@@ -120,6 +121,7 @@ fn setup_scene(
             .observe(update_material_on::<PointerRelease>(hover_matl.clone()))
             .observe(rotate_on_drag);
     }
+    */
 
     // Ground
     /*
@@ -202,7 +204,61 @@ fn rotate_on_drag(drag: On<PointerDrag>, mut transforms: Query<&mut Transform>) 
 
 ////////////////////////////////////////////
 /// Relativity Flight
-/// 
+///
+ 
+fn diagram_time_dilatation(
+    my_time: f32,
+    other_time: f32,
+    color: Color,
+    offset_y: f32,
+    commands: &mut Commands,
+    meshes: &mut ResMut<Assets<Mesh>>,
+    materials: &mut ResMut<Assets<StandardMaterial>>,
+) { 
+    let offset_x = -5.;
+    let scale = 0.1;
+    let z = 2.;
+
+    // time delta
+    let x = my_time * scale + offset_x;
+    let y = (other_time - my_time) * scale;
+
+    let point1 = Vec3::new(x, offset_y, z);
+    let point2 = Vec3::new(x, y + offset_y, z);
+
+    let material_handle = materials.add(StandardMaterial {
+        base_color: color,
+        reflectance: 0.02,
+        alpha_mode: AlphaMode::Blend,
+        metallic: 0.9,
+        perceptual_roughness: 0.1,
+        unlit: false,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(Segment3d::new(point1,point2))),
+        MeshMaterial3d(material_handle.clone()),
+    ));
+    
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(0.02))),
+        MeshMaterial3d(material_handle.clone()),
+        Transform::from_xyz(
+            x,
+            y + offset_y,
+            z,
+        ),
+    ));
+
+    //time stretch
+    let point1 = Vec3::new(my_time * scale + offset_x, 1. + offset_y, z);
+    let point2 = Vec3::new(other_time * scale + offset_x, 2. + offset_y, z);
+
+    commands.spawn((
+        Mesh3d(meshes.add(Segment3d::new(point1,point2))),
+        MeshMaterial3d(material_handle.clone()),
+    ));
+}
 
 fn update_simulation(
     time: Res<Time>,
@@ -222,10 +278,12 @@ fn update_simulation(
 
     let space_time = simulation.flight.space_time();
     let phase = simulation.flight.phase_number();
+    let(t_phase, a, v0, tau_phase) = simulation.flight.phase_data();
     let tau = simulation.flight.tau();
-    let time_Earth = simulation.flight.time_Earth();
+    let time_earth = simulation.flight.time_Earth();
 
     println!("x={} t={} tau={} phase={}", space_time.x, space_time.t, tau, phase);
+    println!("--> t_phase={} a={} v0={} tau_phase={}",t_phase, a, v0, tau_phase);
 
     // sphere
     let x = space_time.x * 0.5;
@@ -266,27 +324,16 @@ fn update_simulation(
         ),
     ));
 
-    // column
+    // column1
+    diagram_time_dilatation(
+        space_time.t, 
+        tau, 
+        color, 1., &mut commands, &mut meshes, &mut materials);
+    
 
-    let x = space_time.t * 0.1;
-    let y = tau - space_time.t;
-
-    let material_handle = materials.add(StandardMaterial {
-        base_color: color,
-        reflectance: 0.02,
-        alpha_mode: AlphaMode::Blend,
-        metallic: 0.9,
-        perceptual_roughness: 0.1,
-        unlit: false,
-        ..default()
-    });
-    commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(0.05))),
-        MeshMaterial3d(material_handle),
-        Transform::from_xyz(
-            x,
-            y,
-            2.,
-        ),
-    ));
+    // column2
+    diagram_time_dilatation(
+        tau, 
+        time_earth, 
+        color, -3., &mut commands, &mut meshes, &mut materials);
 }
