@@ -1,6 +1,10 @@
+use std::default;
 use std::f32::consts::PI;
 
 use bevy::{color::palettes::tailwind::*, picking::pointer::PointerInteraction, prelude::*};
+
+use bevy::color::palettes::css::GOLD;
+use bevy::color::palettes::css::HOT_PINK;
 
 mod relativity;
 
@@ -11,13 +15,20 @@ struct Simulation {
     flight: Flight,
 }
 
+#[derive(Resource)]
+struct Clock(Timer);
+
 fn main() {
     App::new()
         // MeshPickingPlugin is not a default plugin
         .add_plugins((DefaultPlugins, MeshPickingPlugin))
         .init_resource::<Simulation>()
+        .insert_resource(Clock(Timer::from_seconds(
+            0.1, // time between clock ticks
+            TimerMode::Repeating,
+        )))
         .add_systems(Startup, setup_scene)
-        .add_systems(Update, (draw_mesh_intersections, rotate))
+        .add_systems(Update, (draw_mesh_intersections, rotate, update_simulation))
         .run();
 }
 
@@ -30,10 +41,12 @@ const EXTRUSION_X_EXTENT: f32 = 16.0;
 const Z_EXTENT: f32 = 5.0;
 
 fn setup_scene(
+    mut simulation: ResMut<Simulation>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    simulation.flight = Flight::new();
     // Set up the materials.
     let white_matl = materials.add(Color::WHITE);
     let ground_matl = materials.add(Color::from(GRAY_300));
@@ -72,7 +85,7 @@ fn setup_scene(
                 MeshMaterial3d(white_matl.clone()),
                 Transform::from_xyz(
                     -SHAPES_X_EXTENT / 2. + i as f32 / (num_shapes - 1) as f32 * SHAPES_X_EXTENT,
-                    2.0,
+                    0.0,
                     Z_EXTENT / 2.,
                 )
                 .with_rotation(Quat::from_rotation_x(-PI / 4.)),
@@ -109,11 +122,13 @@ fn setup_scene(
     }
 
     // Ground
+    /*
     commands.spawn((
         Mesh3d(meshes.add(Plane3d::default().mesh().size(50.0, 50.0).subdivisions(10))),
         MeshMaterial3d(ground_matl.clone()),
         Pickable::IGNORE, // Disable picking for the ground plane.
     ));
+    */
 
     // Light
     commands.spawn((
@@ -124,13 +139,13 @@ fn setup_scene(
             shadow_depth_bias: 0.2,
             ..default()
         },
-        Transform::from_xyz(8.0, 16.0, 8.0),
+        Transform::from_xyz(8.0, 0.0, 8.0),
     ));
 
     // Camera
     commands.spawn((
         Camera3d::default(),
-        Transform::from_xyz(0.0, 7., 14.0).looking_at(Vec3::new(0., 1., 0.), Vec3::Y),
+        Transform::from_xyz(0., 0., 14.0).looking_at(Vec3::new(0., 0., 0.), Vec3::Y),
     ));
 
     // Instructions
@@ -183,4 +198,95 @@ fn rotate_on_drag(drag: On<PointerDrag>, mut transforms: Query<&mut Transform>) 
     let mut transform = transforms.get_mut(drag.entity).unwrap();
     transform.rotate_y(drag.delta.x * 0.02);
     transform.rotate_x(drag.delta.y * 0.02);
+}
+
+////////////////////////////////////////////
+/// Relativity Flight
+/// 
+
+fn update_simulation(
+    time: Res<Time>,
+    mut timer: ResMut<Clock>,
+    mut commands: Commands,
+    mut simulation: ResMut<Simulation>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if !timer.0.tick(time.delta()).is_finished() {
+        return;
+    }
+
+    if !simulation.flight.tick() {
+        return;
+    };
+
+    let space_time = simulation.flight.space_time();
+    let phase = simulation.flight.phase_number();
+    let tau = simulation.flight.tau();
+    let time_Earth = simulation.flight.time_Earth();
+
+    println!("x={} t={} tau={} phase={}", space_time.x, space_time.t, tau, phase);
+
+    // sphere
+    let x = space_time.x * 0.5;
+    let y = (space_time.t-30.) * 0.15;
+
+    let color = match phase {
+        0=> Color::srgb_u8(0, 255, 0),
+        1=> Color::srgb_u8(0, 0, 255),
+        2=> Color::srgb_u8(255, 0, 255),
+        3=> Color::srgb_u8(0, 0, 255),
+        4=> Color::srgb_u8(0, 255, 255),
+        5=> Color::srgb_u8(0, 0, 255),
+        6=> Color::Srgba(GOLD),
+        7=> Color::Srgba(HOT_PINK),
+        8=> Color::srgb_u8(255, 255, 0),
+        9=> Color::srgb_u8(0, 255, 255),
+        10=> Color::srgb_u8(255, 0, 0),
+        11=> Color::srgb_u8(255, 0, 255),
+        _ => Color::srgb_u8(255, 255, 255),
+    };
+
+    let material_handle = materials.add(StandardMaterial {
+        base_color: color,
+        reflectance: 0.02,
+        alpha_mode: AlphaMode::Blend,
+        metallic: 0.9,
+        perceptual_roughness: 0.1,
+        unlit: false,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(0.05))),
+        MeshMaterial3d(material_handle),
+        Transform::from_xyz(
+            x,
+            y,
+            2.,
+        ),
+    ));
+
+    // column
+
+    let x = space_time.t * 0.1;
+    let y = tau - space_time.t;
+
+    let material_handle = materials.add(StandardMaterial {
+        base_color: color,
+        reflectance: 0.02,
+        alpha_mode: AlphaMode::Blend,
+        metallic: 0.9,
+        perceptual_roughness: 0.1,
+        unlit: false,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(0.05))),
+        MeshMaterial3d(material_handle),
+        Transform::from_xyz(
+            x,
+            y,
+            2.,
+        ),
+    ));
 }

@@ -9,9 +9,9 @@ fn rapidity(v: f32, c: f32) -> f32 {
     atanh(v / c)
 }
 
-struct SpaceTime {
-    x: f32,
-    t: f32,
+pub struct SpaceTime {
+    pub x: f32,
+    pub t: f32,
 }
 
 fn lorentz_transform(point: SpaceTime, v: f32, c: f32) -> SpaceTime {
@@ -100,6 +100,9 @@ impl Flight {
                 speed_min: -c,
                 speed_max,
             }),
+            FlightPhase::Glide(FlightPhaseGlide {
+                limit_time: glide_time,
+            }),
             FlightPhase::Acceleration(FlightPhaseAcceleration {
                 a: -a,
                 speed_min: 0.,
@@ -112,6 +115,9 @@ impl Flight {
                 a: -a,
                 speed_min: -speed_max,
                 speed_max: c, 
+            }),
+            FlightPhase::Glide(FlightPhaseGlide {
+                limit_time: glide_time,
             }),
             FlightPhase::Acceleration(FlightPhaseAcceleration {
                 a,
@@ -146,7 +152,7 @@ impl Flight {
             return false;
         }
         match &self.flight_phases[self.cur_phase] {
-            FlightPhase::Glide(glide) => {
+            FlightPhase::Glide(_glide) => {
                 self.a = 0.;
             }
             FlightPhase::Acceleration(accel) => {
@@ -170,6 +176,10 @@ impl Flight {
     }
  
     fn flight_limit_reached(&mut self) -> bool {
+        if self.cur_phase >= self.flight_phases.len() {
+            return true;
+        }
+        
         match &self.flight_phases[self.cur_phase] {
             FlightPhase::Glide(glide) => {
                 if self.t_phase < glide.limit_time {
@@ -191,7 +201,11 @@ impl Flight {
     // trigger a clock tick; returns false if flight has finished
     pub fn tick(&mut self) -> bool {
         let c = 1.0; //light speed
-        if self.flight_limit_reached() {return false;}
+        if self.flight_limit_reached() {
+            return false;
+        }
+        let dt = 0.5;
+        self.t_phase += dt;
 
         (self.x, self.v) = space_velocity(
             self.t_phase, 
@@ -211,9 +225,23 @@ impl Flight {
             self.v_earth, 
             c);
 
-        let dt = 0.5;
-        self.t_phase += dt;
         true
+    }
+
+    pub fn space_time(&self) -> SpaceTime {
+        SpaceTime {
+            x: self.x,
+            t: self.t0 + self.t_phase,
+        }
+    }
+    pub fn phase_number(&self) -> usize {
+        self.cur_phase
+    }
+    pub fn tau(&self) -> f32 {
+        self.tau0 + self.tau_phase
+    }
+    pub fn time_Earth(&self) -> f32 {
+        self.t_earth
     }
 }
 
@@ -227,5 +255,6 @@ mod tests {
         while flight.tick() {
             println!("x={} t={} v={} a={}", flight.x, flight.t0 + flight.t_phase, flight.v, flight.a);
         }
+        flight.tick();
     }
 }
