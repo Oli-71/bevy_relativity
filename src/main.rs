@@ -13,6 +13,7 @@ use relativity::Flight;
 #[derive(Resource, Default)]
 struct Simulation {
     flight: Flight,
+    earth: Flight,
 }
 
 #[derive(Resource)]
@@ -46,7 +47,8 @@ fn setup_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    simulation.flight = Flight::new();
+    simulation.flight = Flight::new_star_flight();
+    simulation.earth = Flight::new();
     // Set up the materials.
     let white_matl = materials.add(Color::WHITE);
     let ground_matl = materials.add(Color::from(GRAY_300));
@@ -272,15 +274,17 @@ fn update_simulation(
         return;
     }
 
-    if !simulation.flight.tick() {
+    if !simulation.flight.tick_t() {
         return;
     };
 
     let space_time = simulation.flight.space_time();
+
+    //Debug
     let phase = simulation.flight.phase_number();
     let(t_phase, a, v0, tau_phase) = simulation.flight.phase_data();
     let tau = simulation.flight.tau();
-    let time_earth = simulation.flight.time_Earth();
+    let time_earth = simulation.flight.time_earth();
 
     println!("x={} t={} tau={} phase={}", space_time.x, space_time.t, tau, phase);
     println!("--> t_phase={} a={} v0={} tau_phase={}",t_phase, a, v0, tau_phase);
@@ -316,7 +320,7 @@ fn update_simulation(
     });
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(0.05))),
-        MeshMaterial3d(material_handle),
+        MeshMaterial3d(material_handle.clone()),
         Transform::from_xyz(
             x,
             y,
@@ -324,16 +328,35 @@ fn update_simulation(
         ),
     ));
 
-    // column1
+     // diagram observation from Earth
     diagram_time_dilatation(
         space_time.t, 
         tau, 
         color, 1., &mut commands, &mut meshes, &mut materials);
     
 
-    // column2
+    // diagram observation from Spaceship
     diagram_time_dilatation(
         tau, 
         time_earth, 
         color, -3., &mut commands, &mut meshes, &mut materials);
+
+    // Earth flight
+    if !simulation.earth.tick_t() {
+        return;
+    };
+
+    let space_time_earth = simulation.earth.space_time();
+    // sphere
+    let x_earth = space_time_earth.x * 0.5;
+    let y_earth = (space_time_earth.t-30.) * 0.15;
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(0.05))),
+        MeshMaterial3d(material_handle.clone()),
+        Transform::from_xyz(
+            x_earth,
+            y_earth,
+            2.,
+        ),
+    ));
 }
