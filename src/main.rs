@@ -274,7 +274,7 @@ fn update_simulation(
         return;
     }
 
-    if !simulation.flight.tick_t() {
+    if !simulation.flight.tick_t(0.5) {
         return;
     };
 
@@ -342,7 +342,7 @@ fn update_simulation(
         color, -3., &mut commands, &mut meshes, &mut materials);
 
     // Earth flight
-    if !simulation.earth.tick_t() {
+    if !simulation.earth.tick_t(0.5) {
         return;
     };
 

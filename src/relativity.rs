@@ -1,4 +1,4 @@
-use bevy::math::ops::{tanh, atanh, asinh, sqrt};
+use bevy::math::ops::{sinh, tanh, atanh, asinh, sqrt};
 use std::ops::Range;
 
 fn gamma(v: f32, c: f32) -> f32 {
@@ -23,6 +23,20 @@ fn time_to_speed(a: f32, v0: f32, v1: f32, c: f32) -> f32 {
 // der im Erdsystem t_earth dauern soll
 fn glide_time_for_earth_duration(t_earth: f32, v: f32, v_earth: f32, c: f32) -> f32 {
     t_earth / (gamma(v_earth, c) * (1. - v * v_earth / (c * c)))
+}
+
+// Geschwindigkeit v (gemessen im Ruhesystem) relativ zu einem System, das sich mit v_ref bewegt
+fn relative_speed(v: f32, v_ref: f32, c: f32) -> f32 {
+    (v - v_ref) / (1. - v * v_ref / (c * c))
+}
+
+// Umkehrfunktion von tau_phase: Zeit (in dem System, in dem v0 gemessen wurde)
+// seit Phasenbeginn, wenn im Schiff die Eigenzeit tau vergangen ist
+fn t_phase_from_tau(tau: f32, a: f32, v0: f32, c: f32) -> f32 {
+    if a == 0. {
+        return tau * gamma(v0, c);
+    }
+    c / a * (sinh(a * tau / c + rapidity(v0, c)) - gamma(v0, c) * v0 / c)
 }
 
 pub struct SpaceTime {
@@ -60,7 +74,8 @@ fn tau_phase(t_phase: f32, a: f32, v0: f32, c: f32) -> f32 {
 // Intersection of spaceship's Simultaneity line with Earth's time axis
 // t,x is current spacetime; v is current speed; v_earth is (constant) speed of Earth
 fn time_earth(t: f32, x: f32, v: f32, v_earth: f32, c: f32) -> f32 {
-    (t - (v * x / (c * c))) / (1.0 - (v * v_earth / (c * c)))
+    let time_earth_in_rest_system = (t - (v * x / (c * c))) / (1.0 - (v * v_earth / (c * c)));
+    time_earth_in_rest_system / gamma (v_earth, c)
 }
 
 // t_phase is time in current flight phase with a = const; v0 and x0 are speed and place at t_phase = 0
@@ -258,38 +273,66 @@ impl Flight {
         !self.next_phase()
     }
 
+    // Zustand zur Ruhesystem-Zeit t_phase (seit Phasenbeginn) berechnen
+    fn advance_to(&mut self, t_phase: f32) {
+        let c = Flight::c();
+        self.t_phase = t_phase;
+        (self.x, self.v) = space_abs_and_velocity_phase(self.t_phase, self.a, self.v0, self.x0, c);
+        self.tau_phase = tau_phase(self.t_phase, self.a, self.v0, c);
+        self.t_earth = time_earth(self.t0 + self.t_phase, self.x, self.v, self.v_earth, c);
+    }
+
+    // bis zur Schiffs-Eigenzeit tau_target (seit Phasenbeginn) vorrücken, höchstens bis zum Phasenende
+    fn advance_to_tau(&mut self, tau_target: f32) {
+        let c = Flight::c();
+        let tau_end = tau_phase(self.t_phase_end, self.a, self.v0, c);
+        let t = if tau_target >= tau_end {
+            self.t_phase_end // exakt aufs Phasenende, ohne Rundungsfehler der Hin- und Rücktransformation
+        } else {
+            t_phase_from_tau(tau_target, self.a, self.v0, c)
+        };
+        self.advance_to(t);
+    }
+
     // trigger a clock-tick of rest system; 
     // false if flight has finished
-    pub fn tick_t(&mut self) -> bool {
+    // tick in rest system
+    pub fn tick_t(&mut self, dt: f32) -> bool {
         if self.flight_limit_reached() {
             return false;
         }
-
-        let dt = 0.5_f32.min(self.t_phase_end - self.t_phase);
-        self.t_phase = (self.t_phase + dt).min(self.t_phase_end);
-
-        (self.x, self.v) = space_abs_and_velocity_phase(
-            self.t_phase, 
-            self.a, 
-            self.v0, 
-            self.x0, 
-            Flight::c());
-        self.tau_phase = tau_phase(
-            self.t_phase,
-            self.a,
-            self.v0,
-            Flight::c());
-        self.t_earth = time_earth(
-            self.t0 + self.t_phase,
-            self.x, 
-            self.v, 
-            self.v_earth, 
-            Flight::c());
-
+        self.advance_to((self.t_phase + dt).min(self.t_phase_end));
         true
     }
 
+    // Tick in spaceship (time in spaceship)
+    pub fn tick_spaceship(&mut self, dtau: f32) -> bool {
+        if self.flight_limit_reached() {
+            return false;
+        }
+        self.advance_to_tau(self.tau_phase + dtau);
+        true
+    }
+
+    // Tick on Earth (time in Earth system)
+    pub fn tick_earth(&mut self, dt_earth: f32) -> bool {
+        if self.flight_limit_reached() {
+            return false;
+        }
+        let c = Flight::c();
+        // Schiffsgeschwindigkeit zu Phasenbeginn, gemessen im Erdsystem
+        let v0_e = relative_speed(self.v0, self.v_earth, c);
+        // Erdzeit, die seit Phasenbeginn schon vergangen ist
+        let t_e_now = t_phase_from_tau(self.tau_phase, self.a, v0_e, c);
+        // zugehörige Schiffs-Eigenzeit nach dem Tick
+        let tau_target = tau_phase(t_e_now + dt_earth, self.a, v0_e, c);
+        self.advance_to_tau(tau_target);
+        true
+    }
+
+    ////////////////////////////////////
     // report status
+    ////////////////////////////////////
     pub fn space_time(&self) -> SpaceTime {
         SpaceTime {
             x: self.x,
@@ -324,16 +367,52 @@ mod tests {
     #[test]
     fn flight_test() {
         let mut flight = Flight::new();
-        while flight.tick_t() {
+        while flight.tick_t(0.5) {
             println!("x={} t={} v={} a={}", flight.x, flight.t0 + flight.t_phase, flight.v, flight.a);
         }
-        flight.tick_t();
     }
 
     #[test]
     fn star_flight_returns_to_earth() {
         let mut flight = Flight::new_star_flight();
-        while flight.tick_t() {}
+        while flight.tick_t(0.5) {}
         assert!(flight.space_time_earth().x.abs() < 1e-3);
+    }
+
+    #[test]
+    fn tick_earth_is_uniform() {
+        let mut f = Flight::new_star_flight();
+        let mut last = f.space_time_earth().t;
+        for _ in 0..15 { // bleibt innerhalb der ersten Beschleunigungsphase
+            f.tick_earth(0.5);
+            let t = f.space_time_earth().t;
+            assert!((t - last - 0.5).abs() < 1e-3);
+            last = t;
+        }
+    }
+
+    #[test]
+    fn tick_spaceship_is_uniform_in_minkowski_metric() {
+        let mut f = Flight::new_star_flight();
+        let mut last = f.space_time();
+        for _ in 0..15 { // bleibt in der ersten Beschleunigungsphase
+            f.tick_spaceship(0.2);
+            let p = f.space_time();
+            let ds2 = (p.t - last.t).powi(2) - (p.x - last.x).powi(2);
+            assert!((ds2.sqrt() - 0.2).abs() < 1e-3);
+            last = p;
+        }
+    }
+
+    #[test]
+    fn star_flight_twin_offset() {
+        let (c, a, v_e, v_max, l) = (1.0_f32, 0.06_f32, 0.1_f32, 0.6_f32, 3.0_f32); // an deine Werte anpassen
+        let phi = rapidity(relative_speed(v_max, v_e, c), c);
+        let expected = 4. * (phi.sinh() - phi) / a + 2. * l * (1. - 1. / phi.cosh());
+
+        let mut f = Flight::new_star_flight();
+        while f.tick_spaceship(0.2) {}
+        let delta = f.time_earth() / gamma(v_e, c) - f.tau();
+        assert!((delta - expected).abs() < 1e-2);
     }
 }
