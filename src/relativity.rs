@@ -9,29 +9,29 @@ fn rapidity(v: f32, c: f32) -> f32 {
     atanh(v / c)
 }
 
-// Spiegelt v am Bezugssystem v_ref (gleiche Relativgeschwindigkeit, umgekehrte Richtung)
+// Mirrors v across the v_ref reference frame (same relative velocity, opposite direction)
 fn mirror_speed(v: f32, v_ref: f32, c: f32) -> f32 {
     c * tanh(2. * rapidity(v_ref, c) - rapidity(v, c))
 }
 
-// Zeit (Ruhesystem), bis a die Geschwindigkeit v0 auf v1 gebracht hat
+// Time (in the rest frame) until a has accelerated from v0 to v1
 fn time_to_speed(a: f32, v0: f32, v1: f32, c: f32) -> f32 {
     (gamma(v1, c) * v1 - gamma(v0, c) * v0) / a
 }
 
-// Dauer im Ruhesystem für einen Glide mit Geschwindigkeit v,
-// der im Erdsystem t_earth dauern soll
+// Duration in the inertial frame of reference for a glide with velocity v 
+// that is to last t_earth in the Earth-centered frame
 fn glide_time_for_earth_duration(t_earth: f32, v: f32, v_earth: f32, c: f32) -> f32 {
     t_earth / (gamma(v_earth, c) * (1. - v * v_earth / (c * c)))
 }
 
-// Geschwindigkeit v (gemessen im Ruhesystem) relativ zu einem System, das sich mit v_ref bewegt
+// Velocity v (measured in the inertial reference frame) relative to a system moving at v_ref
 fn relative_speed(v: f32, v_ref: f32, c: f32) -> f32 {
     (v - v_ref) / (1. - v * v_ref / (c * c))
 }
 
-// Umkehrfunktion von tau_phase: Zeit (in dem System, in dem v0 gemessen wurde)
-// seit Phasenbeginn, wenn im Schiff die Eigenzeit tau vergangen ist
+// Inverse function of tau_phase: time (in the system in which v0 was measured)
+// since the start of the phase, when the ship's proper time tau has elapsed
 fn t_phase_from_tau(tau: f32, a: f32, v0: f32, c: f32) -> f32 {
     if a == 0. {
         return tau * gamma(v0, c);
@@ -39,13 +39,15 @@ fn t_phase_from_tau(tau: f32, a: f32, v0: f32, c: f32) -> f32 {
     c / a * (sinh(a * tau / c + rapidity(v0, c)) - gamma(v0, c) * v0 / c)
 }
 
+// Space time coordinate
+#[derive(Clone)]
 pub struct SpaceTime {
     pub x: f32,
     pub t: f32,
 }
 
-// Spacetime p -> p' (v in x direction)
-fn lorentz_transform(point: SpaceTime, v: f32, c: f32) -> SpaceTime {
+// Space time p -> p' (v in x direction)
+pub fn lorentz_transform(point: SpaceTime, v: f32, c: f32) -> SpaceTime {
     let g = gamma(v, c);
     SpaceTime {
         x: g * (point.x - v * point.t),
@@ -53,8 +55,8 @@ fn lorentz_transform(point: SpaceTime, v: f32, c: f32) -> SpaceTime {
     }
 }
 
-// Spacetime p' -> p (v in x direction)
-fn inverse_lorentz_transform(point: SpaceTime, v: f32, c: f32) -> SpaceTime {
+// Space time p' -> p (v in x direction)
+pub fn inverse_lorentz_transform(point: SpaceTime, v: f32, c: f32) -> SpaceTime {
     let g = gamma(v, c);
     SpaceTime {
         x: g * (point.x + v * point.t),
@@ -112,7 +114,7 @@ pub struct Flight {
     // current state of flight
     //////////////////////
     /// phase values
-    t_phase: f32, // time; will be reset for every new phase
+    t_phase: f32, // time in rest system; will be reset for every new phase
     tau_phase: f32, // time in spaceship will be reset for every new phase
     t_phase_end: f32,
 
@@ -125,7 +127,7 @@ pub struct Flight {
     // time on Earth as observed from space ship
     t_earth: f32,
 
-    // current absolute values of spaceship (relative to Rest)
+    // current absolute values of space ship (in rest system)
     x: f32,
     v: f32,
     
@@ -182,7 +184,7 @@ impl Flight {
         let speed_back = mirror_speed(speed_max, flight.v_earth, c);
         
         // glide time between two accelerated phases
-        let glide_time_earth: f32 = 3.; // Dauer des Max-Speed-Glides im Erdsystem
+        let glide_time_earth: f32 = 3.; // Duration of Max-Speed-Glides in Earth's system
         let glide_out  = glide_time_for_earth_duration(glide_time_earth, speed_max,  flight.v_earth, c);
         let glide_back = glide_time_for_earth_duration(glide_time_earth, speed_back, flight.v_earth, c);
         
@@ -203,7 +205,7 @@ impl Flight {
             FlightPhase::Glide(FlightPhaseGlide { // flight with earth speed
                 limit_time: glide_time_earth,
             }),
-            FlightPhase::Acceleration(FlightPhaseAcceleration { // start on star, - accelerate
+            FlightPhase::Acceleration(FlightPhaseAcceleration { // start on star, accelerate
                 a: -a,
                 speed_min: speed_back,
                 speed_max: Flight::c(), 
@@ -273,7 +275,7 @@ impl Flight {
         !self.next_phase()
     }
 
-    // Zustand zur Ruhesystem-Zeit t_phase (seit Phasenbeginn) berechnen
+    // Calculate the state at rest system time t_phase (since the start of the phase)
     fn advance_to(&mut self, t_phase: f32) {
         let c = Flight::c();
         self.t_phase = t_phase;
@@ -282,7 +284,8 @@ impl Flight {
         self.t_earth = time_earth(self.t0 + self.t_phase, self.x, self.v, self.v_earth, c);
     }
 
-    // bis zur Schiffs-Eigenzeit tau_target (seit Phasenbeginn) vorrücken, höchstens bis zum Phasenende
+    // Advance to the ship's own time tau_target (since the start of the phase), 
+    // but no further than the end of the phase
     fn advance_to_tau(&mut self, tau_target: f32) {
         let c = Flight::c();
         let tau_end = tau_phase(self.t_phase_end, self.a, self.v0, c);
@@ -294,8 +297,11 @@ impl Flight {
         self.advance_to(t);
     }
 
-    // trigger a clock-tick of rest system; 
+    //////////////////////////////////////
+    // clock-tick in different systems 
     // false if flight has finished
+    //////////////////////////////////////
+
     // tick in rest system
     pub fn tick_t(&mut self, dt: f32) -> bool {
         if self.flight_limit_reached() {
@@ -330,21 +336,65 @@ impl Flight {
         true
     }
 
+    // Erd-Eigenzeit, die das Schiff im Momentansystem als gleichzeitig sieht, bei Phasenzeit t_phase
+    fn observed_earth_time_at(&self, t_phase: f32) -> f32 {
+        let c = Flight::c();
+        let (x, v) = space_abs_and_velocity_phase(t_phase, self.a, self.v0, self.x0, c);
+        time_earth(self.t0 + t_phase, x, v, self.v_earth, c)
+    }
+
+    // Tick der Erduhr, wie das Schiff sie sieht: die Erdpunkte aus time_earth() sind äquidistant
+    pub fn tick_earth_observed(&mut self, dt_earth: f32) -> bool {
+        if self.flight_limit_reached() {
+            return false;
+        }
+        let target = self.t_earth + dt_earth;
+
+        // Ziel liegt hinter dem Phasenende: Phase abschließen und in die nächste wechseln
+        while self.observed_earth_time_at(self.t_phase_end) < target {
+            self.advance_to(self.t_phase_end);
+            if !self.next_phase() {
+                return true; // Flugende erreicht, das ist der letzte (verkürzte) Tick
+            }
+        }
+
+        // Bisektion: time_earth wächst innerhalb der Phase monoton
+        let (mut lo, mut hi) = (self.t_phase, self.t_phase_end);
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            if self.observed_earth_time_at(mid) < target { lo = mid; } else { hi = mid; }
+        }
+        self.advance_to(hi);
+        true
+    }
+
     ////////////////////////////////////
     // report status
     ////////////////////////////////////
-    pub fn space_time(&self) -> SpaceTime {
+    
+    // space ship in rest system
+    pub fn space_time_ship(&self) -> SpaceTime {
         SpaceTime {
             x: self.x,
             t: self.t0 + self.t_phase,
         }
     }
+    //oli
     pub fn space_time_earth(&self) -> SpaceTime {
-        let p = SpaceTime {
-            x: self.x,
-            t: self.t0 + self.t_phase,
-        };
-        lorentz_transform(p, self.v_earth, Flight::c())
+        let p = SpaceTime{x:0., t: self.t_earth};
+        inverse_lorentz_transform(p, self.v_earth, Flight::c())
+    }
+    
+    /*
+    pub fn space_time_earth(&self) -> SpaceTime {
+        let c = Flight::c();
+        let ship = self.space_time_ship();
+        let t_prime = lorentz_transform(ship, self.v_earth, c).t;
+        inverse_lorentz_transform(SpaceTime { x: 0., t: t_prime }, self.v_earth, c)
+    }*/
+
+    pub fn v(& self) -> f32  {
+        self.v
     }
     pub fn phase_number(&self) -> usize {
         self.cur_phase
@@ -354,6 +404,9 @@ impl Flight {
     }
     pub fn time_earth(&self) -> f32 {
         self.t_earth
+    }
+    pub fn v_earth(&self) -> f32 {
+        self.v_earth
     }
     pub fn phase_data(&self) -> (f32,f32,f32,f32) {
         (self.t_phase, self.a, self.v0 ,self.tau_phase)
@@ -394,10 +447,10 @@ mod tests {
     #[test]
     fn tick_spaceship_is_uniform_in_minkowski_metric() {
         let mut f = Flight::new_star_flight();
-        let mut last = f.space_time();
+        let mut last = f.space_time_ship();
         for _ in 0..15 { // bleibt in der ersten Beschleunigungsphase
             f.tick_spaceship(0.2);
-            let p = f.space_time();
+            let p = f.space_time_ship();
             let ds2 = (p.t - last.t).powi(2) - (p.x - last.x).powi(2);
             assert!((ds2.sqrt() - 0.2).abs() < 1e-3);
             last = p;
@@ -412,7 +465,7 @@ mod tests {
 
         let mut f = Flight::new_star_flight();
         while f.tick_spaceship(0.2) {}
-        let delta = f.time_earth() / gamma(v_e, c) - f.tau();
+        let delta = f.time_earth() - f.tau();
         assert!((delta - expected).abs() < 1e-2);
     }
 }
