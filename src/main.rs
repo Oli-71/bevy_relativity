@@ -9,13 +9,14 @@ use bevy::color::palettes::css::HOT_PINK;
 mod relativity;
 
 use relativity::Flight;
+use relativity::TickMode;
 use relativity::SpaceTime;
 use relativity::lorentz_transform;
 use relativity::inverse_lorentz_transform;
 
 #[derive(Resource, Default)]
 struct Simulation {
-    flight: Flight
+    flight: Flight,
 }
 
 #[derive(Resource)]
@@ -27,7 +28,7 @@ fn main() {
         .add_plugins((DefaultPlugins, MeshPickingPlugin))
         .init_resource::<Simulation>()
         .insert_resource(Clock(Timer::from_seconds(
-            0.1, // time between clock ticks
+            0.5, // time between clock ticks
             TimerMode::Repeating,
         )))
         .add_systems(Startup, setup_scene)
@@ -49,7 +50,24 @@ fn setup_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    simulation.flight = Flight::new_star_flight();
+    simulation.flight = Flight::new_star_flight(TickMode::Earth);
+    /*
+    //Minkowsi diagram for Earth 
+    let space_time_earth = SpaceTime{x: 0., t:0.};
+    draw_system(
+        space_time_earth, 
+        simulation.flight.v_earth(),
+        0.0,
+        Color::from(BLUE_100),&mut commands, &mut meshes, &mut materials);
+
+    //Minkowsi diagram for Rest
+    let space_time_rest = SpaceTime{x: 0., t:0.};
+    draw_system(
+        space_time_rest, 
+        0.0,
+        0.0,
+        Color::from(RED_100),&mut commands, &mut meshes, &mut materials);
+    */
     // Set up the materials.
     let white_matl = materials.add(Color::WHITE);
     let ground_matl = materials.add(Color::from(GRAY_300));
@@ -154,6 +172,7 @@ fn setup_scene(
     ));
 
     // Instructions
+    /*
     commands.spawn((
         Text::new("Hover over the shapes to pick them\nDrag to rotate"),
         Node {
@@ -162,7 +181,7 @@ fn setup_scene(
             left: px(12),
             ..default()
         },
-    ));
+    ));*/
 }
 
 /// Returns an observer that updates the entity's material to the one specified.
@@ -218,8 +237,8 @@ fn plot_diagram_time_dilatation(
     meshes: &mut ResMut<Assets<Mesh>>,
     materials: &mut ResMut<Assets<StandardMaterial>>,
 ) { 
-    let offset_x = -5.;
-    let scale = 0.1;
+    let offset_x = -8.;
+    let scale = 0.08;
     let z = 2.;
 
     // time delta
@@ -244,7 +263,7 @@ fn plot_diagram_time_dilatation(
     ));
     
     commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(0.02))),
+        Mesh3d(meshes.add(Sphere::new(0.03))),
         MeshMaterial3d(material_handle.clone()),
         Transform::from_xyz(
             x,
@@ -254,8 +273,9 @@ fn plot_diagram_time_dilatation(
     ));
 
     //time stretch
-    let point1 = Vec3::new(my_time * scale + offset_x, 1. + offset_y, z);
-    let point2 = Vec3::new(other_time * scale + offset_x, 2. + offset_y, z);
+    
+    let point1 = Vec3::new(my_time * scale + offset_x, 0.01 + offset_y, z);
+    let point2 = Vec3::new(other_time * scale + offset_x, 1.5 + offset_y, z);
 
     commands.spawn((
         Mesh3d(meshes.add(Segment3d::new(point1,point2))),
@@ -263,35 +283,40 @@ fn plot_diagram_time_dilatation(
     ));
 }
 
-fn point3(space_time_rest: &SpaceTime) -> Vec3 {
+fn scale() -> f32 {
+    0.07
+}
+
+fn point3(space_time_rest: SpaceTime) -> Vec3 {
     Vec3 {
-        x: space_time_rest.x * 0.5,
-        y: (space_time_rest.t-30.) * 0.15,
+        x: (space_time_rest.x + 60.) * scale(),
+        y: (space_time_rest.t - 67.) * scale(),
         z: 2.
     }
 }
 
-fn direction(space_time_rest: &SpaceTime) -> Vec3 {
+fn direction(space_time_rest: SpaceTime) -> Vec3 {
     Vec3 {
-        x: space_time_rest.x,
-        y: space_time_rest.t,
+        x: space_time_rest.x * scale(),
+        y: space_time_rest.t * scale(),
         z: 0.
     }
 }
 
 fn draw_system(
-    space_time: &SpaceTime,
+    space_time: SpaceTime,
     v: f32,
-    tau: f32,
+    _tau: f32,
+    length_simultaneity_plane: f32,
     color: Color,
     commands: &mut Commands,
     meshes: &mut ResMut<Assets<Mesh>>,
     materials: &mut ResMut<Assets<StandardMaterial>>,
 ) { 
-    let t1 = SpaceTime{x:0., t:1.};
-    let x1 = SpaceTime{x:1., t:0.};
-    let t_axis = direction(&inverse_lorentz_transform(t1,v,Flight::c()));
-    let x_axis = direction(&inverse_lorentz_transform(x1,v,Flight::c()));
+    let t1 = SpaceTime{x:0., t:10.};
+    let x1 = SpaceTime{x:10., t:0.};
+    let t_axis = direction(inverse_lorentz_transform(t1,v,Flight::c()));
+    let x_axis = direction(inverse_lorentz_transform(x1,v,Flight::c()));
 
     let origin = point3(space_time);
 
@@ -307,6 +332,12 @@ fn draw_system(
 
     commands.spawn((
         Mesh3d(meshes.add(Segment3d::new(origin,origin + x_axis))),
+        MeshMaterial3d(material_handle.clone()),
+    ));
+
+    //longer x-Axis (simultaneity plane)
+    commands.spawn((
+        Mesh3d(meshes.add(Segment3d::new(origin,origin + length_simultaneity_plane * x_axis))),
         MeshMaterial3d(material_handle.clone()),
     ));
 
@@ -328,10 +359,8 @@ fn update_simulation(
         return;
     }
     
-    //if !simulation.flight.tick_t(0.8) {
-    //if !simulation.flight.tick_earth(0.8) {
-    //if !simulation.flight.tick_earth_observed(0.8) {
-    if !simulation.flight.tick_spaceship(0.8) {
+    let delta_time = 1.2;
+    if !simulation.flight.tick(delta_time) {
         return;
     };
     
@@ -339,15 +368,15 @@ fn update_simulation(
     let space_time_ship = simulation.flight.space_time_ship();
 
     //Debug
-    let phase = simulation.flight.phase_number();
-    let(t_phase, a, v0, tau_phase) = simulation.flight.phase_data();
+    let phase = simulation.flight.current_phase();
+    //let(t_phase, a, v0, tau_phase) = simulation.flight.phase_data();
     let tau = simulation.flight.tau();
     let time_earth = simulation.flight.time_earth();
 
     println!("x={} t={} tau={} phase={}", space_time_ship.x, space_time_ship.t, tau, phase);
-    println!("--> t_phase={} a={} v0={} tau_phase={}",t_phase, a, v0, tau_phase);
+    //println!("--> t_phase={} a={} v0={} tau_phase={}",t_phase, a, v0, tau_phase);
 
-    // system
+    // color & material
     let color = match phase {
         0=> Color::srgb_u8(0, 255, 0),
         1=> Color::srgb_u8(0, 0, 255),
@@ -363,14 +392,6 @@ fn update_simulation(
         11=> Color::srgb_u8(255, 0, 255),
         _ => Color::srgb_u8(255, 255, 255),
     };
-
-    draw_system(
-        &space_time_ship, 
-        simulation.flight.v(),
-        simulation.flight.tau(),
-        color,&mut commands, &mut meshes, &mut materials);
-
-    //sphere
     let material_handle = materials.add(StandardMaterial {
         base_color: color,
         reflectance: 0.02,
@@ -380,45 +401,63 @@ fn update_simulation(
         unlit: false,
         ..default()
     });
-    commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(0.05))),
-        MeshMaterial3d(material_handle.clone()),
-        Transform::from_translation(point3(&space_time_ship)),
-    ));
 
     // diagram observation from Earth
     plot_diagram_time_dilatation(
         space_time_ship.t, //todo?
         tau, 
-        color, 1., &mut commands, &mut meshes, &mut materials);
+        color, 3., &mut commands, &mut meshes, &mut materials);
     
     // diagram observation from Spaceship
     plot_diagram_time_dilatation(
         tau, 
         time_earth, 
-        color, -3., &mut commands, &mut meshes, &mut materials);
+        color, -4., &mut commands, &mut meshes, &mut materials);
 
-    // Earth flight
-    let space_time_earth = simulation.flight.space_time_earth();
-    // sphere
+    // Spaceship
+    if simulation.flight.tick_mode() == TickMode::Spaceship {
+        draw_system(
+            space_time_ship, 
+            simulation.flight.v(),
+            simulation.flight.tau(),
+            -5.,
+            color,&mut commands, &mut meshes, &mut materials);
+    }
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(0.05))),
         MeshMaterial3d(material_handle.clone()),
-        Transform::from_translation(point3(&space_time_earth)),
+        Transform::from_translation(point3(space_time_ship)),
     ));
 
-    draw_system(
-        &space_time_earth, 
-        simulation.flight.v_earth(),
-        simulation.flight.time_earth(),
-        color,&mut commands, &mut meshes, &mut materials);
-
-    // Rest flight
-    /*let space_time_rest = simulation.flight.space_time_rest();
-    // sphere
+    // Earth
+    let space_time_earth = simulation.flight.space_time_earth();
+    if simulation.flight.tick_mode() == TickMode::Earth {
+        draw_system(
+            space_time_earth, 
+            simulation.flight.v_earth(),
+            simulation.flight.time_earth(),
+            5.,
+            color,&mut commands, &mut meshes, &mut materials);
+    }
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(0.05))),
         MeshMaterial3d(material_handle.clone()),
-        Transform::from_translation(point3(&space_time_rest)),
-    ));*/
+        Transform::from_translation(point3(space_time_earth)),
+    ));
+    
+    // Rest
+    let space_time_rest = SpaceTime { x: 0.0, t: space_time_ship.t};
+    if simulation.flight.tick_mode() == TickMode::Rest {
+        draw_system(
+            space_time_rest, 
+            0.0,
+            simulation.flight.time_earth(),
+            5.,
+            color,&mut commands, &mut meshes, &mut materials);
+    }
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(0.05))),
+        MeshMaterial3d(material_handle.clone()),
+        Transform::from_translation(point3(space_time_rest)),
+    ));
 }
