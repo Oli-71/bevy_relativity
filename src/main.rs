@@ -372,8 +372,9 @@ fn update_simulation(
     //let(t_phase, a, v0, tau_phase) = simulation.flight.phase_data();
     let tau = simulation.flight.tau();
     let time_earth = simulation.flight.time_earth();
+    let time_earth_seeing_ship = simulation.flight.space_time_earth_seeing_ship().t;
 
-    println!("x={} t={} tau={} phase={}", space_time_ship.x, space_time_ship.t, tau, phase);
+    println!("x={} t={} tau={} tau_earth={} phase={}", space_time_ship.x, space_time_ship.t, tau, time_earth_seeing_ship, phase);
     //println!("--> t_phase={} a={} v0={} tau_phase={}",t_phase, a, v0, tau_phase);
 
     // color & material
@@ -404,7 +405,8 @@ fn update_simulation(
 
     // diagram observation from Earth
     plot_diagram_time_dilatation(
-        space_time_ship.t, //todo?
+        //space_time_ship.t, //todo?
+        time_earth_seeing_ship,
         tau, 
         color, 3., &mut commands, &mut meshes, &mut materials);
     
@@ -430,8 +432,9 @@ fn update_simulation(
     ));
 
     // Earth
-    let space_time_earth = simulation.flight.space_time_earth();
+    let mut space_time_earth = simulation.flight.space_time_earth_from_ship(); // earth seen from ship
     if simulation.flight.tick_mode() == TickMode::Earth {
+        space_time_earth = simulation.flight.space_time_earth_seeing_ship(); // ship seen from earth 
         draw_system(
             space_time_earth, 
             simulation.flight.v_earth(),

@@ -107,7 +107,7 @@ enum FlightPhase {
     Acceleration(FlightPhaseAcceleration),
 }
 
-// Flight clock ticks are based on local time
+// Flight clock ticks are based on local time of Spaceship/Earth/Rest system
 #[derive(Clone,Copy,Default,PartialEq)]
 pub enum TickMode {
     #[default] Rest,
@@ -122,7 +122,7 @@ pub struct Flight {
     //////////////////////
 
     // clock ticks are interpreted as clocks in local systems
-    tick_mode: TickMode,
+    tick_mode: TickMode, // constant
     
     /// phase values
     t_phase: f32, // time in rest system; will be reset for every new phase
@@ -130,7 +130,7 @@ pub struct Flight {
     t_phase_end: f32,
 
     /// start values of current phase
-    t0: f32,
+    t0: f32, 
     tau0: f32,
     x0: f32,
     v0: f32,
@@ -141,12 +141,13 @@ pub struct Flight {
     // current absolute values of space ship (in rest system)
     x: f32,
     v: f32,
+    // we don't store t because t = t0 + t_phase
     
     // current absolute values
     a: f32,
-    v_earth: f32, // constant
+    v_earth: f32, // constant, relative to rest
 
-    flight_phases: Vec<FlightPhase>, 
+    flight_phases: Vec<FlightPhase>, // constant
     cur_phase: usize, // current index of flight_phases
 }
 
@@ -188,18 +189,19 @@ impl Flight {
         flight
     }
 
-    // create a flight to a star
+    // create a flight to a star, compose it of phases with const acceleration
     pub fn new_star_flight(tick_mode: TickMode) -> Self {
         let mut flight = Flight::new(tick_mode);
+
         let a = 0.06; // value of positive and negative acceleration (in reality it could be 9.81m/s²)
         let speed_max = 0.9; // maximum speed of spaceship relative to rest
         let c = Flight::c();
         let speed_back = mirror_speed(speed_max, flight.v_earth, c);
         
         // glide time between two accelerated phases
-        let glide_time_earth: f32 = 3.; // Duration of Max-Speed-Glides in Earth's system
-        let glide_out  = glide_time_for_earth_duration(glide_time_earth, speed_max,  flight.v_earth, c);
-        let glide_back = glide_time_for_earth_duration(glide_time_earth, speed_back, flight.v_earth, c);
+        let glide_time: f32 = 3.; // Duration of Max-Speed glides
+        let glide_out  = glide_time_for_earth_duration(glide_time, speed_max,  flight.v_earth, c);
+        let glide_back = glide_time_for_earth_duration(glide_time, speed_back, flight.v_earth, c);
         
         let phases = vec![ // sequence of flight phases
             FlightPhase::Acceleration(FlightPhaseAcceleration { // start on earth, accelerate
@@ -216,7 +218,7 @@ impl Flight {
                 speed_max: Flight::c(),
             }),
             FlightPhase::Glide(FlightPhaseGlide { // flight with earth speed
-                limit_time: glide_time_earth,
+                limit_time: glide_time,
             }),
             FlightPhase::Acceleration(FlightPhaseAcceleration { // start on star, accelerate
                 a: -a,
@@ -234,6 +236,7 @@ impl Flight {
         ];
         flight.flight_phases = phases;
         flight.init_phase();
+
         flight
     }
 
@@ -280,11 +283,13 @@ impl Flight {
     // true if last phase is finished 
     fn flight_limit_reached(&mut self) -> bool {
         if self.cur_phase >= self.flight_phases.len() {
-        return true;
+            return true;
         }
+
         if self.t_phase < self.t_phase_end {
             return false;
         }
+        
         !self.next_phase()
     }
 
@@ -316,7 +321,7 @@ impl Flight {
     //////////////////////////////////////
 
     // tick in rest system
-    fn tick_t(&mut self, dt: f32) -> bool {
+    fn tick_rest(&mut self, dt: f32) -> bool {
         if self.flight_limit_reached() {
             return false;
         }
@@ -339,85 +344,53 @@ impl Flight {
             return false;
         }
         let c = Flight::c();
-        // Schiffsgeschwindigkeit zu Phasenbeginn, gemessen im Erdsystem
+        // Ship speed at the start of the phase, measured in the Earth reference frame
         let v0_e = relative_speed(self.v0, self.v_earth, c);
-        // Erdzeit, die seit Phasenbeginn schon vergangen ist
+        // Earth time that has elapsed since the beginning of the phase
         let t_e_now = t_phase_from_tau(self.tau_phase, self.a, v0_e, c);
-        // zugehörige Schiffs-Eigenzeit nach dem Tick
+        // corresponding ship's local time after the tick
         let tau_target = tau_phase(t_e_now + dt_earth, self.a, v0_e, c);
         self.advance_to_tau(tau_target);
         true
     }
 
-    // Erd-Eigenzeit, die das Schiff im Momentansystem als gleichzeitig sieht, bei Phasenzeit t_phase
-    fn observed_earth_time_at(&self, t_phase: f32) -> f32 {
-        let c = Flight::c();
-        let (x, v) = space_abs_and_velocity_phase(t_phase, self.a, self.v0, self.x0, c);
-        time_earth(self.t0 + t_phase, x, v, self.v_earth, c)
-    }
-
-    // Tick der Erduhr, wie das Schiff sie sieht: die Erdpunkte aus time_earth() sind äquidistant
-    fn tick_earth_observed(&mut self, dt_earth: f32) -> bool {
-        if self.flight_limit_reached() {
-            return false;
-        }
-        let target = self.t_earth + dt_earth;
-
-        // Ziel liegt hinter dem Phasenende: Phase abschließen und in die nächste wechseln
-        while self.observed_earth_time_at(self.t_phase_end) < target {
-            self.advance_to(self.t_phase_end);
-            if !self.next_phase() {
-                return true; // Flugende erreicht, das ist der letzte (verkürzte) Tick
-            }
-        }
-
-        // Bisektion: time_earth wächst innerhalb der Phase monoton
-        let (mut lo, mut hi) = (self.t_phase, self.t_phase_end);
-        for _ in 0..40 {
-            let mid = 0.5 * (lo + hi);
-            if self.observed_earth_time_at(mid) < target { lo = mid; } else { hi = mid; }
-        }
-        self.advance_to(hi);
-        true
-    }
-
     pub fn tick(&mut self, delta_time: f32) -> bool {
         match self.tick_mode {
-            TickMode::Rest => {self.tick_t(delta_time)},
+            TickMode::Rest => {self.tick_rest(delta_time)},
             TickMode::Spaceship => {self.tick_spaceship(delta_time)},
-            TickMode::Earth => {self.tick_earth_observed(delta_time)},
+            TickMode::Earth => {self.tick_earth(delta_time)},
         }
     }
 
     ////////////////////////////////////
     // report status
     ////////////////////////////////////
-    /// 
+    
     pub fn tick_mode(&self) -> TickMode {
         self.tick_mode
     }
     
-    // current spaceship in rest system
+    // current spaceship [rest system]
     pub fn space_time_ship(&self) -> SpaceTime {
         SpaceTime {
             x: self.x,
             t: self.t0 + self.t_phase,
         }
     }
-    //oli
-    // current earth in rest system
-    pub fn space_time_earth(&self) -> SpaceTime {
+    
+    // earth - as seen currently seen from ship [rest system]
+    pub fn space_time_earth_from_ship(&self) -> SpaceTime {
         let p = SpaceTime{x:0., t: self.t_earth};
         inverse_lorentz_transform(p, self.v_earth, Flight::c())
     }
     
-    /*
-    pub fn space_time_earth(&self) -> SpaceTime {
+    // earth at it's time seeing the current ship [rest system]
+    pub fn space_time_earth_seeing_ship(&self) -> SpaceTime {
         let c = Flight::c();
-        let ship = self.space_time_ship();
+        let ship = SpaceTime { x: self.x, t: self.t0 + self.t_phase };
         let t_prime = lorentz_transform(ship, self.v_earth, c).t;
         inverse_lorentz_transform(SpaceTime { x: 0., t: t_prime }, self.v_earth, c)
-    }*/
+    }
 
     // current speed of spaceship relative to rest
     pub fn v(& self) -> f32  {
@@ -427,7 +400,7 @@ impl Flight {
     pub fn current_phase(&self) -> usize {
         self.cur_phase
     }
-    // time in spaceship
+    // local time in spaceship
     pub fn tau(&self) -> f32 {
         self.tau0 + self.tau_phase
     }
@@ -450,7 +423,7 @@ mod tests {
     #[test]
     fn flight_test() {
         let mut flight = Flight::new(TickMode::Rest);
-        while flight.tick_t(0.5) {
+        while flight.tick_rest(0.5) {
             println!("x={} t={} v={} a={}", flight.x, flight.t0 + flight.t_phase, flight.v, flight.a);
         }
     }
@@ -458,17 +431,17 @@ mod tests {
     #[test]
     fn star_flight_returns_to_earth() {
         let mut flight = Flight::new_star_flight(TickMode::Rest);
-        while flight.tick_t(0.5) {}
-        assert!(flight.space_time_earth().x.abs() < 1e-3);
+        while flight.tick_rest(0.5) {}
+        assert!(flight.space_time_earth_from_ship().x.abs() < 1e-3);
     }
 
     #[test]
     fn tick_earth_is_uniform() {
         let mut f = Flight::new_star_flight(TickMode::Earth);
-        let mut last = f.space_time_earth().t;
+        let mut last = f.space_time_earth_from_ship().t;
         for _ in 0..15 { // bleibt innerhalb der ersten Beschleunigungsphase
             f.tick_earth(0.5);
-            let t = f.space_time_earth().t;
+            let t = f.space_time_earth_from_ship().t;
             assert!((t - last - 0.5).abs() < 1e-3);
             last = t;
         }
