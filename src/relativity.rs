@@ -320,7 +320,7 @@ impl Flight {
     // false if flight has finished
     //////////////////////////////////////
 
-    // tick in rest system
+    // Tick in rest system
     fn tick_rest(&mut self, dt: f32) -> bool {
         if self.flight_limit_reached() {
             return false;
@@ -377,6 +377,14 @@ impl Flight {
             t: self.t0 + self.t_phase,
         }
     }
+
+    // current rest [rest system]
+    pub fn space_time_rest(&self) -> SpaceTime {
+        SpaceTime {
+            x: 0.0,
+            t: self.t0 + self.t_phase,
+        }
+    }
     
     // earth - as seen currently seen from ship [rest system]
     pub fn space_time_earth_from_ship(&self) -> SpaceTime {
@@ -392,6 +400,15 @@ impl Flight {
         inverse_lorentz_transform(SpaceTime { x: 0., t: t_prime }, self.v_earth, c)
     }
 
+    pub fn space_time_earth(&self) -> SpaceTime {
+        let c = Flight::c();
+        match self.tick_mode {
+            TickMode::Earth => self.space_time_earth_seeing_ship(),
+            TickMode::Spaceship => self.space_time_earth_from_ship(),
+            TickMode::Rest => inverse_lorentz_transform(SpaceTime { x: 0., t: self.t0 + self.t_phase }, self.v_earth, c),
+        }
+    }
+
     // current speed of spaceship relative to rest
     pub fn v(& self) -> f32  {
         self.v
@@ -404,6 +421,7 @@ impl Flight {
     pub fn tau(&self) -> f32 {
         self.tau0 + self.tau_phase
     }
+    // local time on Earth as seen from spaceship
     pub fn time_earth(&self) -> f32 {
         self.t_earth
     }

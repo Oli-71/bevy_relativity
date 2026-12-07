@@ -29,7 +29,7 @@ fn main() {
         .add_plugins((DefaultPlugins, MeshPickingPlugin))
         .init_resource::<Simulation>()
         .insert_resource(Clock(Timer::from_seconds(
-            0.5, // time between clock ticks
+            0.1, // time between clock ticks
             TimerMode::Repeating,
         )))
         .add_systems(Startup, setup_scene)
@@ -51,7 +51,7 @@ fn setup_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    simulation.flight = Flight::new_star_flight(TickMode::Spaceship);
+    simulation.flight = Flight::new_star_flight(TickMode::Earth);
     /*
     //Minkowsi diagram for Earth 
     let space_time_earth = SpaceTime{x: 0., t:0.};
@@ -314,6 +314,7 @@ fn draw_system(
     meshes: &mut ResMut<Assets<Mesh>>,
     materials: &mut ResMut<Assets<StandardMaterial>>
 ) { 
+    return;
     let t1 = SpaceTime{x:0., t:10.};
     let x1 = SpaceTime{x:10., t:0.};
     let t_axis = direction(inverse_lorentz_transform(t1,v,Flight::c()));
@@ -346,9 +347,25 @@ fn update_gizmos(mut simulation: ResMut<Simulation>,mut gizmos: Gizmos,) {
      // position of spaceship in space and time
     let mut space_time_ship = simulation.flight.space_time_ship();
      // earth seen from ship
-    let mut space_time_earth = simulation.flight.space_time_earth_from_ship();
+    let mut space_time_earth = simulation.flight.space_time_earth();
 
+    // simultaneity plane
     gizmos.line(point3(space_time_ship), point3(space_time_earth), Color::WHITE);
+
+    // coordinate system
+    let (space_time,v) = match simulation.flight.tick_mode() {
+        TickMode::Earth => (simulation.flight.space_time_earth(), simulation.flight.v_earth()),
+        TickMode::Spaceship => (simulation.flight.space_time_ship(), simulation.flight.v()),
+        TickMode::Rest => (simulation.flight.space_time_rest(), 0.0),
+    };
+    let t1 = SpaceTime{x:0., t:10.};
+    let x1 = SpaceTime{x:10., t:0.};
+    let t_axis = direction(inverse_lorentz_transform(t1, v, Flight::c()));
+    let x_axis = direction(inverse_lorentz_transform(x1, v, Flight::c()));
+
+    let origin = point3(space_time);
+    gizmos.line(origin,origin + x_axis, Color::WHITE);
+    gizmos.line(origin,origin + t_axis, Color::srgb(0.0, 0.0, 1.0));
 }
 
 fn update_simulation(
@@ -371,7 +388,7 @@ fn update_simulation(
     // position of spaceship in space and time
     let space_time_ship = simulation.flight.space_time_ship();
     // earth seen from ship
-    let space_time_earth = simulation.flight.space_time_earth_from_ship();
+    let space_time_earth = simulation.flight.space_time_earth();
 
     //Debug
     let phase = simulation.flight.current_phase();
