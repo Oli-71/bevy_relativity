@@ -1,6 +1,7 @@
 use std::default;
 use std::f32::consts::PI;
 
+use bevy::gltf::gltf::json::Material;
 use bevy::{color::palettes::tailwind::*, picking::pointer::PointerInteraction, prelude::*};
 
 use bevy::color::palettes::css::GOLD;
@@ -32,7 +33,7 @@ fn main() {
             TimerMode::Repeating,
         )))
         .add_systems(Startup, setup_scene)
-        .add_systems(Update, (draw_mesh_intersections, rotate, update_simulation))
+        .add_systems(Update, (draw_mesh_intersections, rotate, update_simulation, update_gizmos))
         .run();
 }
 
@@ -50,7 +51,7 @@ fn setup_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    simulation.flight = Flight::new_star_flight(TickMode::Earth);
+    simulation.flight = Flight::new_star_flight(TickMode::Spaceship);
     /*
     //Minkowsi diagram for Earth 
     let space_time_earth = SpaceTime{x: 0., t:0.};
@@ -68,6 +69,7 @@ fn setup_scene(
         0.0,
         Color::from(RED_100),&mut commands, &mut meshes, &mut materials);
     */
+
     // Set up the materials.
     let white_matl = materials.add(Color::WHITE);
     let ground_matl = materials.add(Color::from(GRAY_300));
@@ -307,11 +309,10 @@ fn draw_system(
     space_time: SpaceTime,
     v: f32,
     _tau: f32,
-    length_simultaneity_plane: f32,
     color: Color,
     commands: &mut Commands,
     meshes: &mut ResMut<Assets<Mesh>>,
-    materials: &mut ResMut<Assets<StandardMaterial>>,
+    materials: &mut ResMut<Assets<StandardMaterial>>
 ) { 
     let t1 = SpaceTime{x:0., t:10.};
     let x1 = SpaceTime{x:10., t:0.};
@@ -335,16 +336,19 @@ fn draw_system(
         MeshMaterial3d(material_handle.clone()),
     ));
 
-    //longer x-Axis (simultaneity plane)
-    commands.spawn((
-        Mesh3d(meshes.add(Segment3d::new(origin,origin + length_simultaneity_plane * x_axis))),
-        MeshMaterial3d(material_handle.clone()),
-    ));
-
     commands.spawn((
         Mesh3d(meshes.add(Segment3d::new(origin,origin + t_axis))),
         MeshMaterial3d(material_handle.clone()),
     ));
+}
+
+fn update_gizmos(mut simulation: ResMut<Simulation>,mut gizmos: Gizmos,) {
+     // position of spaceship in space and time
+    let mut space_time_ship = simulation.flight.space_time_ship();
+     // earth seen from ship
+    let mut space_time_earth = simulation.flight.space_time_earth_from_ship();
+
+    gizmos.line(point3(space_time_ship), point3(space_time_earth), Color::WHITE);
 }
 
 fn update_simulation(
@@ -358,14 +362,16 @@ fn update_simulation(
     if !timer.0.tick(time.delta()).is_finished() {
         return;
     }
-    
+
     let delta_time = 1.2;
     if !simulation.flight.tick(delta_time) {
         return;
     };
-    
+
     // position of spaceship in space and time
     let space_time_ship = simulation.flight.space_time_ship();
+    // earth seen from ship
+    let space_time_earth = simulation.flight.space_time_earth_from_ship();
 
     //Debug
     let phase = simulation.flight.current_phase();
@@ -422,7 +428,6 @@ fn update_simulation(
             space_time_ship, 
             simulation.flight.v(),
             simulation.flight.tau(),
-            -5.,
             color,&mut commands, &mut meshes, &mut materials);
     }
     commands.spawn((
@@ -432,14 +437,11 @@ fn update_simulation(
     ));
 
     // Earth
-    let mut space_time_earth = simulation.flight.space_time_earth_from_ship(); // earth seen from ship
     if simulation.flight.tick_mode() == TickMode::Earth {
-        space_time_earth = simulation.flight.space_time_earth_seeing_ship(); // ship seen from earth 
         draw_system(
             space_time_earth, 
             simulation.flight.v_earth(),
             simulation.flight.time_earth(),
-            5.,
             color,&mut commands, &mut meshes, &mut materials);
     }
     commands.spawn((
@@ -455,7 +457,6 @@ fn update_simulation(
             space_time_rest, 
             0.0,
             simulation.flight.time_earth(),
-            5.,
             color,&mut commands, &mut meshes, &mut materials);
     }
     commands.spawn((
@@ -463,4 +464,6 @@ fn update_simulation(
         MeshMaterial3d(material_handle.clone()),
         Transform::from_translation(point3(space_time_rest)),
     ));
+
 }
+
