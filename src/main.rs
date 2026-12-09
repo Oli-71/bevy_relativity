@@ -29,7 +29,7 @@ fn main() {
         .add_plugins((DefaultPlugins, MeshPickingPlugin))
         .init_resource::<Simulation>()
         .insert_resource(Clock(Timer::from_seconds(
-            0.5, // time between clock ticks
+            0.2, // time between clock ticks
             TimerMode::Repeating,
         )))
         .add_systems(Startup, setup_scene)
@@ -40,6 +40,7 @@ fn main() {
             update_gizmos, 
             update_earth,
             update_spaceship,
+            update_star,
         )).run();
 }
 
@@ -49,6 +50,9 @@ struct Shape;
 
 #[derive(Component)]
 struct Earth;
+
+#[derive(Component)]
+struct Star;
 
 #[derive(Component)]
 struct Spaceship;
@@ -63,8 +67,9 @@ fn setup_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    simulation.flight = Flight::new_star_flight(TickMode::Earth);
+    simulation.flight = Flight::new_star_flight(TickMode::Spaceship);
 
+    //Earth
     let material_handle_earth = materials.add(StandardMaterial {
         base_color: Color::srgb(0.3, 0.3, 1.0),
         reflectance: 0.02,
@@ -81,6 +86,24 @@ fn setup_scene(
         Earth,
     ));
 
+    //Star
+    let material_handle_earth = materials.add(StandardMaterial {
+        base_color: Color::srgb(1., 0.3, 0.3),
+        reflectance: 0.02,
+        alpha_mode: AlphaMode::Blend,
+        metallic: 0.9,
+        perceptual_roughness: 0.1,
+        unlit: false,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(0.1))),
+        MeshMaterial3d(material_handle_earth),
+        Transform::from_translation(point3(SpaceTime { x: 0.0, t: 0.0 })),
+        Star,
+    ));
+
+    //Ship
     let material_handle_ship = materials.add(StandardMaterial {
         base_color: Color::srgb(1., 0.3, 0.3),
         reflectance: 0.02,
@@ -404,6 +427,31 @@ fn update_earth(
 ) {
    for mut e in earth {
         e.translation = point3(simulation.flight.space_time_earth());
+        if simulation.flight.tick_mode() == TickMode::Spaceship {
+            let factor_earth = simulation.flight.length_contraction_factor();
+            e.scale = Vec3{
+                x:factor_earth, 
+                y:1., 
+                z:1.
+            };
+        }
+   } 
+}
+
+fn update_star(
+    simulation: ResMut<Simulation>,
+    star: Query<&mut Transform, With<Star>>,
+) {
+   for mut s in star {
+        s.translation = point3(simulation.flight.space_time_star());
+        if simulation.flight.tick_mode() == TickMode::Spaceship {
+            let factor_star = simulation.flight.length_contraction_factor();
+            s.scale = Vec3{
+                x:factor_star, 
+                y:1., 
+                z:1.
+            };
+        }
    } 
 }
 
@@ -413,6 +461,14 @@ fn update_spaceship(
 ) {
    for mut s in spaceship {
         s.translation = point3(simulation.flight.space_time_ship());
+        if simulation.flight.tick_mode() == TickMode::Earth {
+            let factor_spaceship = simulation.flight.length_contraction_factor();
+            s.scale = Vec3{
+                x:1., 
+                y:factor_spaceship,// ship is rotated, so it is not x but y 
+                z:1.
+            };
+        }
    } 
 }
 
@@ -493,9 +549,8 @@ fn update_simulation(
     //let(t_phase, a, v0, tau_phase) = simulation.flight.phase_data();
     let tau = simulation.flight.tau();
     let time_earth = simulation.flight.time_earth();
-    let time_earth_seeing_ship = simulation.flight.space_time_earth_seeing_ship().t;
-
-    println!("x={} t={} tau={} tau_earth={} phase={}", space_time_ship.x, space_time_ship.t, tau, time_earth_seeing_ship, phase);
+    
+    println!("x={} t={} tau={} phase={}", space_time_ship.x, space_time_ship.t, tau, phase);
     //println!("--> t_phase={} a={} v0={} tau_phase={}",t_phase, a, v0, tau_phase);
 
     // color & material
@@ -563,6 +618,7 @@ fn update_simulation(
             color,&mut commands, &mut meshes, &mut materials);
         
         // diagram observation from Earth
+        let time_earth_seeing_ship = simulation.flight.space_time_earth_seeing_ship().t;
         plot_diagram_time_dilatation(
             time_earth_seeing_ship,
             tau, 
@@ -581,6 +637,22 @@ fn update_simulation(
         Mesh3d(meshes.add(Sphere::new(size_trace))),
         MeshMaterial3d(material_handle_earth.clone()),
         Transform::from_translation(point3(space_time_earth)),
+    ));
+
+    // Star
+    let material_handle_rest = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.3, 0.3),
+        reflectance: 0.01,
+        alpha_mode: AlphaMode::Blend,
+        metallic: 0.9,
+        perceptual_roughness: 0.1,
+        unlit: false,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(size_trace))),
+        MeshMaterial3d(material_handle_rest.clone()),
+        Transform::from_translation(point3(simulation.flight.space_time_star())),
     ));
     
     // Rest

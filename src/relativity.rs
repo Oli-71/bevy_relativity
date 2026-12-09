@@ -89,6 +89,11 @@ fn space_abs_and_velocity_phase(t_phase: f32, a: f32, v0: f32, x0: f32, c: f32) 
     (x0 + c * c / a * (r - g0), (g0 * v0 + a * t_phase) / r)
 }
 
+fn star_distance(a: f32, speed_max: f32, glide_time: f32, v_earth: f32, c: f32) -> f32 {
+    let u = relative_speed(speed_max, v_earth, c);
+    2. * c * c / a * (gamma(u, c) - 1.) + u * glide_time
+}
+
 // Flight phase with constant speed
 struct FlightPhaseGlide {
     limit_time: f32,
@@ -145,6 +150,7 @@ pub struct Flight {
     // current absolute values
     a: f32,
     v_earth: f32, // constant, relative to rest
+    dist_star: f32, // constant, distance Earth-Star, Star has same v_earth
 
     flight_phases: Vec<FlightPhase>, // constant
     cur_phase: usize, // current index of flight_phases
@@ -177,6 +183,8 @@ impl Flight {
     
             a: 0.,
             v_earth: speed_earth,
+            dist_star: 0.,
+
             flight_phases: vec![ // sequence of flight phases
                 FlightPhase::Glide(FlightPhaseGlide { // flight with earth speed
                     limit_time: 60., // duration of flight
@@ -197,6 +205,7 @@ impl Flight {
         let mut flight = Flight::new(tick_mode);
 
         let c = Flight::c();
+        flight.dist_star = star_distance(a, speed_max, glide_time, flight.v_earth, c);
         let speed_back = mirror_speed(speed_max, flight.v_earth, c);
         
         // glide time between two accelerated phases
@@ -397,6 +406,7 @@ impl Flight {
         inverse_lorentz_transform(SpaceTime { x: 0., t: t_prime }, self.v_earth, c)
     }
 
+    // earth [rest system]
     pub fn space_time_earth(&self) -> SpaceTime {
         let c = Flight::c();
         match self.tick_mode {
@@ -407,6 +417,20 @@ impl Flight {
                 SpaceTime { x: self.v_earth * t, t }
             },
         }
+    }
+
+    // target star [rest system]
+    pub fn space_time_star(&self) -> SpaceTime {
+        let c = Flight::c();
+        let t_prime = lorentz_transform(self.space_time_earth(), self.v_earth, c).t;
+        inverse_lorentz_transform(SpaceTime { x: self.dist_star, t: t_prime }, self.v_earth, c)
+    }
+
+    // scale x of observed object by length_contraction_factor
+    pub fn length_contraction_factor(&self) -> f32 {
+        let c = Flight::c();
+        let g = gamma(relative_speed(self.v, self.v_earth, c), c);
+        1./g
     }
 
     // current speed of spaceship relative to rest
@@ -429,6 +453,8 @@ impl Flight {
     pub fn v_earth(&self) -> f32 {
         self.v_earth
     }
+
+    //debug
     pub fn phase_data(&self) -> (f32,f32,f32,f32) {
         (self.t_phase, self.a, self.v0 ,self.tau_phase)
     }
