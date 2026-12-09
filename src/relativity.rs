@@ -97,8 +97,7 @@ struct FlightPhaseGlide {
 // Flight phase with constant acceleration (in the spaceships system)
 struct FlightPhaseAcceleration {
     a: f32,
-    speed_min: f32,
-    speed_max: f32,
+    speed_target: f32,
 }
 
 // all types of flight phases
@@ -191,47 +190,44 @@ impl Flight {
 
     // create a flight to a star, compose it of phases with const acceleration
     pub fn new_star_flight(tick_mode: TickMode) -> Self {
+        Self::new_star_flight_with(tick_mode, 0.06, 0.9, 3.)
+    }
+    // create a flight to a star, with flight parameters
+    fn new_star_flight_with(tick_mode: TickMode, a: f32, speed_max: f32, glide_time: f32) -> Self {
         let mut flight = Flight::new(tick_mode);
 
-        let a = 0.06; // value of positive and negative acceleration (in reality it could be 9.81m/s²)
-        let speed_max = 0.9; // maximum speed of spaceship relative to rest
         let c = Flight::c();
         let speed_back = mirror_speed(speed_max, flight.v_earth, c);
         
         // glide time between two accelerated phases
-        let glide_time: f32 = 3.; // Duration of Max-Speed glides
         let glide_out  = glide_time_for_earth_duration(glide_time, speed_max,  flight.v_earth, c);
         let glide_back = glide_time_for_earth_duration(glide_time, speed_back, flight.v_earth, c);
         
         let phases = vec![ // sequence of flight phases
             FlightPhase::Acceleration(FlightPhaseAcceleration { // start on earth, accelerate
                 a,
-                speed_min: -Flight::c(),
-                speed_max,
+                speed_target: speed_max,
             }),
             FlightPhase::Glide(FlightPhaseGlide { // flight with max speed
                 limit_time: glide_out,
             }),
             FlightPhase::Acceleration(FlightPhaseAcceleration { // slow down
                 a: -a,
-                speed_min: flight.v_earth,
-                speed_max: Flight::c(),
+                speed_target: flight.v_earth,
             }),
             FlightPhase::Glide(FlightPhaseGlide { // flight with earth speed
                 limit_time: glide_time,
             }),
             FlightPhase::Acceleration(FlightPhaseAcceleration { // start on star, accelerate
                 a: -a,
-                speed_min: speed_back,
-                speed_max: Flight::c(), 
+                speed_target: speed_back, 
             }),
             FlightPhase::Glide(FlightPhaseGlide { // flight with speed_back
                 limit_time: glide_back,
             }),
             FlightPhase::Acceleration(FlightPhaseAcceleration { // slow down
                 a,
-                speed_min: -Flight::c(),
-                speed_max: flight.v_earth,
+                speed_target: flight.v_earth,
             }),
         ];
         flight.flight_phases = phases;
@@ -264,8 +260,9 @@ impl Flight {
         self.t_phase_end = match &self.flight_phases[self.cur_phase] {
             FlightPhase::Glide(g) => g.limit_time,
             FlightPhase::Acceleration(acc) => {
-                let target = if acc.a > 0. { acc.speed_max } else { acc.speed_min };
-                time_to_speed(acc.a, self.v0, target, Flight::c()).max(0.)
+                let t = time_to_speed(acc.a, self.v0, acc.speed_target, Flight::c());
+                debug_assert!(t > -1e-3, "acceleration points away from its target speed");
+                t.max(0.)
             }
         };
         true // current phase can begin
@@ -308,7 +305,7 @@ impl Flight {
         let c = Flight::c();
         let tau_end = tau_phase(self.t_phase_end, self.a, self.v0, c);
         let t = if tau_target >= tau_end {
-            self.t_phase_end // exakt aufs Phasenende, ohne Rundungsfehler der Hin- und Rücktransformation
+            self.t_phase_end // exactly at the end of the phase, without rounding errors in the forward and inverse transforms
         } else {
             t_phase_from_tau(tau_target, self.a, self.v0, c)
         };
@@ -405,7 +402,10 @@ impl Flight {
         match self.tick_mode {
             TickMode::Earth => self.space_time_earth_seeing_ship(),
             TickMode::Spaceship => self.space_time_earth_from_ship(),
-            TickMode::Rest => inverse_lorentz_transform(SpaceTime { x: 0., t: self.t0 + self.t_phase }, self.v_earth, c),
+            TickMode::Rest => {
+                let t = self.t0 + self.t_phase;
+                SpaceTime { x: self.v_earth * t, t }
+            },
         }
     }
 
@@ -448,18 +448,21 @@ mod tests {
 
     #[test]
     fn star_flight_returns_to_earth() {
-        let mut flight = Flight::new_star_flight(TickMode::Rest);
-        while flight.tick_rest(0.5) {}
-        assert!(flight.space_time_earth_from_ship().x.abs() < 1e-3);
+        let mut f = Flight::new_star_flight(TickMode::Rest);
+        while f.tick_rest(0.5) {}
+        let ship_in_earth = lorentz_transform(f.space_time_ship(), f.v_earth(), Flight::c());
+        assert!(ship_in_earth.x.abs() < 1e-3);
     }
 
     #[test]
     fn tick_earth_is_uniform() {
         let mut f = Flight::new_star_flight(TickMode::Earth);
-        let mut last = f.space_time_earth_from_ship().t;
-        for _ in 0..15 { // bleibt innerhalb der ersten Beschleunigungsphase
+        let (v_e, c) = (f.v_earth(), Flight::c());
+        let t_prime = |f: &Flight| lorentz_transform(f.space_time_ship(), v_e, c).t;
+        let mut last = t_prime(&f);
+        for _ in 0..15 {
             f.tick_earth(0.5);
-            let t = f.space_time_earth_from_ship().t;
+            let t = t_prime(&f);
             assert!((t - last - 0.5).abs() < 1e-3);
             last = t;
         }
@@ -480,13 +483,22 @@ mod tests {
 
     #[test]
     fn star_flight_twin_offset() {
-        let (c, a, v_e, v_max, l) = (1.0_f32, 0.06_f32, 0.1_f32, 0.6_f32, 3.0_f32); // an deine Werte anpassen
-        let phi = rapidity(relative_speed(v_max, v_e, c), c);
+        let (a, speed_max, l) = (0.06_f32, 0.9_f32, 3.0_f32);
+        let mut f = Flight::new_star_flight_with(TickMode::Spaceship, a, speed_max, l);
+        let (c, v_e) = (Flight::c(), f.v_earth());
+        let phi = rapidity(relative_speed(speed_max, v_e, c), c);
         let expected = 4. * (phi.sinh() - phi) / a + 2. * l * (1. - 1. / phi.cosh());
-
-        let mut f = Flight::new_star_flight(TickMode::Spaceship);
         while f.tick_spaceship(0.2) {}
-        let delta = f.time_earth() - f.tau();
-        assert!((delta - expected).abs() < 1e-2);
+        assert!((f.time_earth() - f.tau() - expected).abs() < 1e-2);
+    }
+
+    #[test]
+    fn ship_and_earth_marker_coincide_at_end() {
+        for (mode, dt) in [(TickMode::Rest, 0.5), (TickMode::Earth, 0.5), (TickMode::Spaceship, 0.2)] {
+            let mut f = Flight::new_star_flight(mode);
+            while f.tick(dt) {}
+            let (s, e) = (f.space_time_ship(), f.space_time_earth());
+            assert!((s.x - e.x).abs() < 1e-3 && (s.t - e.t).abs() < 1e-3);
+        }
     }
 }
