@@ -18,6 +18,7 @@ use relativity::inverse_lorentz_transform;
 #[derive(Resource, Default)]
 struct Simulation {
     flight: Flight,
+    tick_number: usize,
 }
 
 #[derive(Resource)]
@@ -29,7 +30,7 @@ fn main() {
         .add_plugins((DefaultPlugins, MeshPickingPlugin))
         .init_resource::<Simulation>()
         .insert_resource(Clock(Timer::from_seconds(
-            0.2, // time between clock ticks
+            0.02, // time between clock ticks
             TimerMode::Repeating,
         )))
         .add_systems(Startup, setup_scene)
@@ -55,7 +56,9 @@ struct Earth;
 struct Star;
 
 #[derive(Component)]
-struct Spaceship;
+struct Spaceship {
+    last_phase: usize,
+}
 
 const SHAPES_X_EXTENT: f32 = 14.0;
 const EXTRUSION_X_EXTENT: f32 = 16.0;
@@ -68,6 +71,7 @@ fn setup_scene(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     simulation.flight = Flight::new_star_flight(TickMode::Spaceship);
+    simulation.tick_number = 0;
 
     //Earth
     let material_handle_earth = materials.add(StandardMaterial {
@@ -82,11 +86,11 @@ fn setup_scene(
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(0.1))),
         MeshMaterial3d(material_handle_earth),
-        Transform::from_translation(point3(SpaceTime { x: 0.0, t: 0.0 })),
+        Transform::from_translation(point2(SpaceTime { x: 0.0, t: 0.0 })),
         Earth,
     ));
 
-    //Star
+    //Star (Target)
     let material_handle_earth = materials.add(StandardMaterial {
         base_color: Color::srgb(1., 0.3, 0.3),
         reflectance: 0.02,
@@ -99,7 +103,7 @@ fn setup_scene(
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(0.1))),
         MeshMaterial3d(material_handle_earth),
-        Transform::from_translation(point3(SpaceTime { x: 0.0, t: 0.0 })),
+        Transform::from_translation(point2(SpaceTime { x: 0.0, t: 0.0 })),
         Star,
     ));
 
@@ -116,9 +120,9 @@ fn setup_scene(
     commands.spawn((
         Mesh3d(meshes.add(Cone::new(0.1, 0.2))),
         MeshMaterial3d(material_handle_ship),
-        Transform::from_translation(point3(SpaceTime { x: 0.0, t: 0.0 }))
+        Transform::from_translation(point2(SpaceTime { x: 0.0, t: 0.0 }))
             .with_rotation(Quat::from_rotation_z(-PI/2.)),
-        Spaceship,
+        Spaceship {last_phase: 0},
     )).with_children(|parent| {
         parent.spawn((
             Mesh3d(meshes.add(Cylinder::new(0.1,0.2))),
@@ -362,12 +366,16 @@ fn scale() -> f32 {
     0.07
 }
 
-fn point3(space_time_rest: SpaceTime) -> Vec3 {
+fn point(space_time_rest: SpaceTime, z:f32) -> Vec3 {
     Vec3 {
         x: (space_time_rest.x + 60.) * scale(),
         y: (space_time_rest.t - 67.) * scale(),
-        z: 2.
+        z
     }
+}
+
+fn point2(space_time_rest: SpaceTime) -> Vec3 {
+    point(space_time_rest,2.)
 }
 
 fn direction(space_time_rest: SpaceTime) -> Vec3 {
@@ -387,7 +395,6 @@ fn draw_system(
     meshes: &mut ResMut<Assets<Mesh>>,
     materials: &mut ResMut<Assets<StandardMaterial>>
 ) { 
-    return;
     let c = Flight::c();
 
     let t1 = SpaceTime{x:0., t:10.};
@@ -395,7 +402,7 @@ fn draw_system(
     let t_axis = direction(inverse_lorentz_transform(t1, v, c));
     let x_axis = direction(inverse_lorentz_transform(x1, v, c));
 
-    let origin = point3(space_time);
+    let origin = point2(space_time);
     //let o = SpaceTime{x: -space_time.x, t:-tau};
     //let origin = point3(inverse_lorentz_transform(o, v, c));
 
@@ -426,7 +433,7 @@ fn update_earth(
     earth: Query<&mut Transform, With<Earth>>,
 ) {
    for mut e in earth {
-        e.translation = point3(simulation.flight.space_time_earth());
+        e.translation = point2(simulation.flight.space_time_earth());
         if simulation.flight.tick_mode() == TickMode::Spaceship {
             let factor_earth = simulation.flight.length_contraction_factor();
             e.scale = Vec3{
@@ -443,7 +450,7 @@ fn update_star(
     star: Query<&mut Transform, With<Star>>,
 ) {
    for mut s in star {
-        s.translation = point3(simulation.flight.space_time_star());
+        s.translation = point2(simulation.flight.space_time_star());
         if simulation.flight.tick_mode() == TickMode::Spaceship {
             let factor_star = simulation.flight.length_contraction_factor();
             s.scale = Vec3{
@@ -457,13 +464,19 @@ fn update_star(
 
 fn update_spaceship(
     simulation: ResMut<Simulation>,
-    spaceship: Query<&mut Transform, With<Spaceship>>,
+    spaceship: Query<(&mut Transform, &mut Spaceship)>,
 ) {
-   for mut s in spaceship {
-        s.translation = point3(simulation.flight.space_time_ship());
+   for (mut t, mut s) in spaceship {
+        if simulation.flight.current_phase() != s.last_phase {
+            t.rotate_y(PI/2.);
+        }
+        s.last_phase = simulation.flight.current_phase();
+
+        t.translation = point(simulation.flight.space_time_ship(),2.2);
+        
         if simulation.flight.tick_mode() == TickMode::Earth {
             let factor_spaceship = simulation.flight.length_contraction_factor();
-            s.scale = Vec3{
+            t.scale = Vec3{
                 x:1., 
                 y:factor_spaceship,// ship is rotated, so it is not x but y 
                 z:1.
@@ -479,7 +492,7 @@ fn update_gizmos(simulation: Res<Simulation>,mut gizmos: Gizmos,) {
     let space_time_earth = simulation.flight.space_time_earth();
 
     // simultaneity plane
-    gizmos.line(point3(space_time_ship), point3(space_time_earth), Color::WHITE);
+    gizmos.line(point2(space_time_ship), point2(space_time_earth), Color::WHITE);
 
     // coordinate system
     let (space_time,v, tau) = match simulation.flight.tick_mode() {
@@ -503,7 +516,7 @@ fn update_gizmos(simulation: Res<Simulation>,mut gizmos: Gizmos,) {
     let t_axis = direction(inverse_lorentz_transform(t1, v, c));
     let x_axis = direction(inverse_lorentz_transform(x1, v, c));
 
-    let origin = point3(space_time);
+    let origin = point2(space_time);
     //let o = SpaceTime{x: 0., t:-tau};
     //let origin = point3(inverse_lorentz_transform(o, v, c));
 
@@ -533,8 +546,10 @@ fn update_simulation(
         return;
     }
 
-    let delta_time = 1.2;
-    //let delta_time = 0.06;
+    //let delta_time = 1.2;
+    let delta_time = 0.06;
+    simulation.tick_number += 1;
+    let show_details = simulation.tick_number.is_multiple_of(20); 
     if !simulation.flight.tick(delta_time) {
         return;
     };
@@ -550,8 +565,10 @@ fn update_simulation(
     let tau = simulation.flight.tau();
     let time_earth = simulation.flight.time_earth();
     
-    println!("x={} t={} tau={} phase={}", space_time_ship.x, space_time_ship.t, tau, phase);
-    //println!("--> t_phase={} a={} v0={} tau_phase={}",t_phase, a, v0, tau_phase);
+    if show_details {
+        println!("x={} t={} tau={} phase={}", space_time_ship.x, space_time_ship.t, tau, phase);
+        //println!("--> t_phase={} a={} v0={} tau_phase={}",t_phase, a, v0, tau_phase);
+    }
 
     // color & material
     let color = match phase {
@@ -580,49 +597,44 @@ fn update_simulation(
     });
 
     // simultaneity plane
-    /*
-    commands.spawn((        
-        Mesh3d(meshes.add(Segment3d::new(
-            point3(space_time_ship),point3(space_time_earth)
-        ))),
-        MeshMaterial3d(material_handle_spaceship.clone())
-    ));*/
+    if show_details {
+        commands.spawn((        
+            Mesh3d(meshes.add(Segment3d::new(
+                point2(space_time_ship),point2(space_time_earth)
+            ))),
+            MeshMaterial3d(material_handle_spaceship.clone())
+        ));
+    }
 
-    let size_trace = 0.01;
+    if !show_details {
+        return;
+    }
+
+    let size_trace = 0.03;
     // Spaceship
     if simulation.flight.tick_mode() == TickMode::Spaceship {
-        draw_system(
-            space_time_ship, 
-            simulation.flight.v(),
-            simulation.flight.tau(),
-            color,&mut commands, &mut meshes, &mut materials);
-        
         // diagram observation from Spaceship
         plot_diagram_time_dilatation(
             tau, 
             time_earth, 
-            color, -4., &mut commands, &mut meshes, &mut materials);
+            color, -4., &mut commands, &mut meshes, &mut materials
+        );
     }
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(size_trace))),
         MeshMaterial3d(material_handle_spaceship.clone()),
-        Transform::from_translation(point3(space_time_ship)),
+        Transform::from_translation(point2(space_time_ship)),
     ));
 
     // Earth
     if simulation.flight.tick_mode() == TickMode::Earth {
-        draw_system(
-            space_time_earth, 
-            simulation.flight.v_earth(),
-            simulation.flight.time_earth(),
-            color,&mut commands, &mut meshes, &mut materials);
-        
         // diagram observation from Earth
         let time_earth_seeing_ship = simulation.flight.space_time_earth_seeing_ship().t;
         plot_diagram_time_dilatation(
             time_earth_seeing_ship,
             tau, 
-            color, 3., &mut commands, &mut meshes, &mut materials);
+            color, 3., &mut commands, &mut meshes, &mut materials
+        );
     }
     let material_handle_earth = materials.add(StandardMaterial {
         base_color: Color::srgb(0.3, 0.3, 1.0),
@@ -636,7 +648,7 @@ fn update_simulation(
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(size_trace))),
         MeshMaterial3d(material_handle_earth.clone()),
-        Transform::from_translation(point3(space_time_earth)),
+        Transform::from_translation(point2(space_time_earth)),
     ));
 
     // Star
@@ -652,7 +664,7 @@ fn update_simulation(
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(size_trace))),
         MeshMaterial3d(material_handle_rest.clone()),
-        Transform::from_translation(point3(simulation.flight.space_time_star())),
+        Transform::from_translation(point2(simulation.flight.space_time_star())),
     ));
     
     // Rest
@@ -676,7 +688,7 @@ fn update_simulation(
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(size_trace))),
         MeshMaterial3d(material_handle_rest.clone()),
-        Transform::from_translation(point3(space_time_rest)),
+        Transform::from_translation(point2(space_time_rest)),
     ));
 }
 
