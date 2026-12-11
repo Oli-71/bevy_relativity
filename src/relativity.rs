@@ -1,5 +1,7 @@
 use bevy::math::ops::{sinh, tanh, atanh, asinh, sqrt};
 
+use crate::relativity::FlightPhase::Glide;
+
 fn gamma(v: f32, c: f32) -> f32 {
     1. / sqrt(1. - (v * v) / (c * c))
 }
@@ -97,6 +99,7 @@ fn star_distance(a: f32, speed_max: f32, glide_time: f32, v_earth: f32, c: f32) 
 // Flight phase with constant speed
 struct FlightPhaseGlide {
     limit_time: f32,
+    rotate_spaceship: bool,
 }
 
 // Flight phase with constant acceleration (in the spaceships system)
@@ -159,7 +162,7 @@ pub struct Flight {
 impl Flight {
     // speed of light
     pub fn c() -> f32 {
-        1.
+        1.0
     }
 
     // create a flight of earth
@@ -188,6 +191,7 @@ impl Flight {
             flight_phases: vec![ // sequence of flight phases
                 FlightPhase::Glide(FlightPhaseGlide { // flight with earth speed
                     limit_time: 60., // duration of flight
+                    rotate_spaceship: false,
                 }),
             ],
             cur_phase: 0,
@@ -219,6 +223,7 @@ impl Flight {
             }),
             FlightPhase::Glide(FlightPhaseGlide { // flight with max speed
                 limit_time: glide_out,
+                rotate_spaceship: true,
             }),
             FlightPhase::Acceleration(FlightPhaseAcceleration { // slow down
                 a: -a,
@@ -226,6 +231,7 @@ impl Flight {
             }),
             FlightPhase::Glide(FlightPhaseGlide { // flight with earth speed
                 limit_time: glide_time,
+                rotate_spaceship: false,
             }),
             FlightPhase::Acceleration(FlightPhaseAcceleration { // start on star, accelerate
                 a: -a,
@@ -233,6 +239,7 @@ impl Flight {
             }),
             FlightPhase::Glide(FlightPhaseGlide { // flight with speed_back
                 limit_time: glide_back,
+                rotate_spaceship: true,
             }),
             FlightPhase::Acceleration(FlightPhaseAcceleration { // slow down
                 a,
@@ -452,6 +459,23 @@ impl Flight {
     // speed of earth relative to rest
     pub fn v_earth(&self) -> f32 {
         self.v_earth
+    }
+    // in glide phase should ship rotate
+    pub fn rotate_spaceship(&self) -> bool {
+        if self.cur_phase >= self.flight_phases.len() {
+            return false;
+        }
+        match &self.flight_phases[self.cur_phase] {
+            FlightPhase::Glide(glide) => glide.rotate_spaceship,
+            _ => false,
+        }
+    }
+
+    pub fn is_glide(&self) -> bool {
+        if self.cur_phase >= self.flight_phases.len() {
+            return false;
+        }
+        matches!(&self.flight_phases[self.cur_phase], FlightPhase::Glide(_glide))
     }
 
     //debug
