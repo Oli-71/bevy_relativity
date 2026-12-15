@@ -18,6 +18,14 @@ use relativity::TickMode;
 use relativity::SpaceTime;
 use relativity::inverse_lorentz_transform;
 
+const X_EXTENT_START_EARTH: f32 = -1.0;
+const X_EXTENT_START_SPACESHIP: f32 = 1.0;
+const Y_EXTENT_START: f32 = 0.1;
+
+const Z: f32 = 2.0;
+
+const RADIUS_EARTH: f32 = 0.3;
+const RADIUS_STAR: f32 = 0.2;
 #[derive(Resource, Default)]
 struct Simulation {
     flight: Flight,
@@ -87,10 +95,6 @@ struct SpinAnimation {
     target_angle: f32, // PI for 180°
 }
 
-const X_EXTENT_START_EARTH: f32 = -1.0;
-const X_EXTENT_START_SPACESHIP: f32 = 1.0;
-const Y_EXTENT_START: f32 = 1.0;
-
 fn setup_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -108,7 +112,7 @@ fn setup_scene(
             Transform::from_xyz(
                 X_EXTENT_START_EARTH,
                 Y_EXTENT_START,
-                2.0,
+                Z,
             )
             .with_rotation(Quat::from_rotation_z(-PI / 2.))
             .with_scale(Vec3::new(0.5,0.5,1.)),
@@ -125,7 +129,7 @@ fn setup_scene(
             Transform::from_xyz(
                 X_EXTENT_START_SPACESHIP,
                 Y_EXTENT_START,
-                2.0,
+                Z,
             )
             .with_rotation(Quat::from_rotation_z(-PI / 2.))
             .with_scale(Vec3::new(0.5,0.5,1.)),
@@ -246,7 +250,7 @@ fn setup_flight(
         Transform::from_xyz(
             position,
             Y_EXTENT_START,
-            2.5,
+            Z + 0.5,
         ),
         FlightObject,
     ));
@@ -267,9 +271,9 @@ fn setup_flight(
         ..default()
     });
     commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(0.3))),
+        Mesh3d(meshes.add(Sphere::new(RADIUS_EARTH))),
         MeshMaterial3d(material_handle_earth),
-        Transform::from_translation(point(SpaceTime { x: 0.0, t: 0.0 },1.7)),
+        Transform::from_translation(point(SpaceTime { x: 0.0, t: 0.0 },Z-RADIUS_EARTH)),
         Earth,
         FlightObject,
     ));
@@ -285,9 +289,9 @@ fn setup_flight(
         ..default()
     });
     commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(0.3))),
+        Mesh3d(meshes.add(Sphere::new(RADIUS_STAR))),
         MeshMaterial3d(material_handle_earth),
-        Transform::from_translation(point(SpaceTime { x: 0.0, t: 0.0 },1.7)),
+        Transform::from_translation(point(SpaceTime { x: 0.0, t: 0.0 },Z-RADIUS_STAR)),
         Star,
         FlightObject,
     ));
@@ -361,7 +365,7 @@ fn plot_diagram_time_dilatation(
 ) { 
     let offset_x = -8.;
     let scale = 0.08;
-    let z = 2.;
+    let z = Z;
 
     // time delta
     let x = my_time * scale + offset_x;
@@ -441,7 +445,7 @@ fn point(space_time_rest: SpaceTime, z:f32) -> Vec3 {
 }
 
 fn point2(space_time_rest: SpaceTime) -> Vec3 {
-    point(space_time_rest,2.)
+    point(space_time_rest,Z)
 }
 
 fn direction(space_time_rest: SpaceTime) -> Vec3 {
@@ -501,7 +505,7 @@ fn update_earth(
     earth: Query<&mut Transform, With<Earth>>,
 ) {
    for mut e in earth {
-        e.translation = point(simulation.flight.space_time_earth(),1.7);
+        e.translation = point(simulation.flight.space_time_earth(),Z-RADIUS_EARTH);
         if simulation.flight.tick_mode() == TickMode::Spaceship {
             let factor_earth = simulation.flight.length_contraction_factor();
             e.scale = Vec3{
@@ -518,7 +522,7 @@ fn update_star(
     star: Query<&mut Transform, With<Star>>,
 ) {
    for mut s in star {
-        s.translation = point(simulation.flight.space_time_star(),1.7);
+        s.translation = point(simulation.flight.space_time_star(),Z-RADIUS_STAR);
         if simulation.flight.tick_mode() == TickMode::Spaceship {
             let factor_star = simulation.flight.length_contraction_factor();
             s.scale = Vec3{
@@ -669,8 +673,10 @@ fn update_simulation(
 
     // position of spaceship in space and time
     let space_time_ship = simulation.flight.space_time_ship();
-    // earth seen from ship
+    // earth
     let space_time_earth = simulation.flight.space_time_earth();
+    // star
+    let space_time_star = simulation.flight.space_time_star();
 
     let phase = simulation.flight.current_phase();
     let tau = simulation.flight.tau();
@@ -717,7 +723,7 @@ fn update_simulation(
     // simultaneity plane
     commands.spawn((        
         Mesh3d(meshes.add(Segment3d::new(
-            point2(space_time_ship),point2(space_time_earth)
+            point2(space_time_star),point2(space_time_earth)
         ))),
         MeshMaterial3d(material_handle_spaceship.clone()),
         FlightObject,
@@ -781,9 +787,27 @@ fn update_simulation(
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(size_trace))),
         MeshMaterial3d(material_handle_rest.clone()),
-        Transform::from_translation(point2(simulation.flight.space_time_star())),
+        Transform::from_translation(point2(space_time_star)),
         FlightObject,
     ));
+
+    if simulation.flight.tick_mode() == TickMode::Spaceship {
+        // diagram observation star from Spaceship
+        plot_diagram_time_dilatation(
+            tau, 
+            space_time_star.t,
+            color_spaceship,color_star, 1., &mut commands, &mut meshes, &mut materials
+        );
+    }
+    if simulation.flight.tick_mode() == TickMode::Earth {
+        // diagram observation star from Earth
+        let time_earth_seeing_ship = simulation.flight.space_time_earth_seeing_ship().t;
+        plot_diagram_time_dilatation(
+            time_earth_seeing_ship,
+            space_time_star.t,
+            color_earth,color_star, 1., &mut commands, &mut meshes, &mut materials
+        );
+    }
     
     // Rest
     let space_time_rest = SpaceTime { x: 0.0, t: space_time_ship.t};

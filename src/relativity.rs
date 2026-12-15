@@ -128,44 +128,49 @@ pub struct Flight {
     // current state of flight
     //////////////////////
 
-    // clock ticks are interpreted as clocks in local systems
+    /// clock ticks are interpreted as clocks in local systems
     tick_mode: TickMode, // constant
     
-    /// phase values
-    t_phase: f32, // time in rest system; will be reset for every new phase
-    tau_phase: f32, // time in spaceship will be reset for every new phase
+    // phase values
+    /// time in rest system; will be reset for every new phase
+    t_phase: f32, 
+    /// time in spaceship will be reset for every new phase
+    tau_phase: f32, 
     t_phase_end: f32,
 
-    /// start values of current phase
+    // start values of current phase
     t0: f32, 
     tau0: f32,
     x0: f32,
     v0: f32,
     
-    // time on Earth as observed from space ship
+    /// time on Earth as observed from space ship
     t_earth: f32,
 
-    // current absolute values of space ship (in rest system)
+    /// current absolute values of space ship (in rest system)
     x: f32,
     v: f32,
     // we don't store t because t = t0 + t_phase
     
     // current absolute values
     a: f32,
-    v_earth: f32, // constant, relative to rest
-    dist_star: f32, // constant, distance Earth-Star, Star has same v_earth
+    /// constant, relative to rest
+    v_earth: f32, 
+    /// constant, distance Earth-Star, Star has same v_earth
+    dist_star: f32, 
 
-    flight_phases: Vec<FlightPhase>, // constant
-    cur_phase: usize, // current index of flight_phases
+    flight_phases: Vec<FlightPhase>, /// constant
+    /// current index of flight_phases
+    cur_phase: usize, 
 }
 
 impl Flight {
-    // speed of light
+    /// speed of light
     pub fn c() -> f32 {
         1.0
     }
 
-    // create a flight of earth
+    /// create a flight of earth
     pub fn new(tick_mode: TickMode) -> Self {
         let speed_earth = 0.1;
         let mut flight = Self {
@@ -200,11 +205,11 @@ impl Flight {
         flight
     }
 
-    // create a flight to a star, compose it of phases with const acceleration
+    /// create a flight to a star, compose it of phases with const acceleration
     pub fn new_star_flight(tick_mode: TickMode) -> Self {
         Self::new_star_flight_with(tick_mode, 0.06, 0.9, 3.)
     }
-    // create a flight to a star, with flight parameters
+    /// create a flight to a star, with flight parameters
     fn new_star_flight_with(tick_mode: TickMode, a: f32, speed_max: f32, glide_time: f32) -> Self {
         let mut flight = Flight::new(tick_mode);
 
@@ -252,8 +257,8 @@ impl Flight {
         flight
     }
 
-    // init phase specific values (start values) for cur_phase; 
-    // false if there is no current phase ny more (cur_phase index is to high)
+    /// init phase specific values (start values) for cur_phase; 
+    /// false if there is no current phase any more (cur_phase index is to high)
     fn init_phase(&mut self) -> bool {
         if self.cur_phase >= self.flight_phases.len() {
             return false;
@@ -284,16 +289,16 @@ impl Flight {
         true // current phase can begin
     }
 
-    // jump to next phase if possible; 
-    // set flight data accordantly; 
-    // false if we finished the last phase
+    /// jump to next phase if possible; 
+    /// set flight data accordantly; 
+    /// false if we finished the last phase
     fn next_phase(&mut self) -> bool {
         self.cur_phase += 1;
         self.init_phase()
     }
  
-    // check limits of phases and switch to next phase if needed
-    // true if last phase is finished 
+    /// check limits of phases and switch to next phase if needed
+    /// true if last phase is finished 
     fn flight_limit_reached(&mut self) -> bool {
         if self.cur_phase >= self.flight_phases.len() {
             return true;
@@ -306,7 +311,7 @@ impl Flight {
         !self.next_phase()
     }
 
-    // Calculate the state at rest system time t_phase (since the start of the phase)
+    /// Calculate the state at rest system time t_phase (since the start of the phase)
     fn advance_to(&mut self, t_phase: f32) {
         let c = Flight::c();
         self.t_phase = t_phase;
@@ -315,8 +320,8 @@ impl Flight {
         self.t_earth = time_earth(self.t0 + self.t_phase, self.x, self.v, self.v_earth, c);
     }
 
-    // Advance to the ship's own time tau_target (since the start of the phase), 
-    // but no further than the end of the phase
+    /// Advance to the ship's own time tau_target (since the start of the phase), 
+    /// but no further than the end of the phase
     fn advance_to_tau(&mut self, tau_target: f32) {
         let c = Flight::c();
         let tau_end = tau_phase(self.t_phase_end, self.a, self.v0, c);
@@ -333,7 +338,7 @@ impl Flight {
     // false if flight has finished
     //////////////////////////////////////
 
-    // Tick in rest system
+    /// Tick in rest system
     fn tick_rest(&mut self, dt: f32) -> bool {
         if self.flight_limit_reached() {
             return false;
@@ -342,7 +347,7 @@ impl Flight {
         true
     }
 
-    // Tick in spaceship (time in spaceship)
+    /// Tick in spaceship (time in spaceship)
     fn tick_spaceship(&mut self, dtau: f32) -> bool {
         if self.flight_limit_reached() {
             return false;
@@ -351,7 +356,7 @@ impl Flight {
         true
     }
 
-    // Tick on Earth (time in Earth system)
+    /// Tick on Earth (time in Earth system)
     fn tick_earth(&mut self, dt_earth: f32) -> bool {
         if self.flight_limit_reached() {
             return false;
@@ -367,6 +372,7 @@ impl Flight {
         true
     }
 
+    /// Tick of a local clock. Clock's system depends on tick_mode 
     pub fn tick(&mut self, delta_time: f32) -> bool {
         match self.tick_mode {
             TickMode::Rest => {self.tick_rest(delta_time)},
@@ -379,11 +385,12 @@ impl Flight {
     // report status
     ////////////////////////////////////
     
+    /// System where the clock ticks
     pub fn tick_mode(&self) -> TickMode {
         self.tick_mode
     }
     
-    // current spaceship [rest system]
+    /// current spaceship [rest system]
     pub fn space_time_ship(&self) -> SpaceTime {
         SpaceTime {
             x: self.x,
@@ -391,7 +398,7 @@ impl Flight {
         }
     }
 
-    // current rest [rest system]
+    /// current rest [rest system]
     pub fn space_time_rest(&self) -> SpaceTime {
         SpaceTime {
             x: 0.0,
@@ -399,13 +406,13 @@ impl Flight {
         }
     }
     
-    // earth - as seen currently seen from ship [rest system]
+    /// earth - as seen currently seen from ship [rest system]
     pub fn space_time_earth_from_ship(&self) -> SpaceTime {
         let p = SpaceTime{x:0., t: self.t_earth};
         inverse_lorentz_transform(p, self.v_earth, Flight::c())
     }
     
-    // earth at it's time seeing the current ship [rest system]
+    /// earth at it's time seeing the current ship [rest system]
     pub fn space_time_earth_seeing_ship(&self) -> SpaceTime {
         let c = Flight::c();
         let ship = SpaceTime { x: self.x, t: self.t0 + self.t_phase };
@@ -413,7 +420,7 @@ impl Flight {
         inverse_lorentz_transform(SpaceTime { x: 0., t: t_prime }, self.v_earth, c)
     }
 
-    // earth [rest system]
+    /// earth [rest system]
     pub fn space_time_earth(&self) -> SpaceTime {
         let c = Flight::c();
         match self.tick_mode {
@@ -426,41 +433,75 @@ impl Flight {
         }
     }
 
-    // target star [rest system]
-    pub fn space_time_star(&self) -> SpaceTime {
+    /// star - as seen currently seen from ship [rest system]
+    pub fn space_time_star_from_ship(&self) -> SpaceTime {
+        let ste = self.space_time_earth_from_ship();
+        let sts = self.space_time_ship();
+
+        let d = self.dist_star;
+        let v = self.v_earth;
+
+        let dx = sts.x-ste.x;
+        if dx.abs() < 0.001 { //distance earth spaceship is very small
+            return self.space_time_star_from_earth();
+        }
+        let dt = sts.t-ste.t;
+
+
+        let n = dx-v*dt;
+        let mix = sts.x*ste.t - ste.x*sts.t;
+        let x = (d*dx + v*mix)/n;
+        let t = (mix + d*dt)/n;
+
+        SpaceTime { x, t }
+    }
+
+    /// star - as seen currently seen from earth [rest system]
+    pub fn space_time_star_from_earth(&self) -> SpaceTime {
         let c = Flight::c();
         let t_prime = lorentz_transform(self.space_time_earth(), self.v_earth, c).t;
         inverse_lorentz_transform(SpaceTime { x: self.dist_star, t: t_prime }, self.v_earth, c)
     }
 
-    // scale x of observed object by length_contraction_factor
+    /// target star [rest system]
+    pub fn space_time_star(&self) -> SpaceTime {
+        let c = Flight::c();
+        match self.tick_mode {
+            TickMode::Earth => self.space_time_star_from_earth(),
+            TickMode::Spaceship => self.space_time_star_from_ship(),
+            TickMode::Rest => {
+                let t = self.t0 + self.t_phase;
+                SpaceTime { x: self.dist_star + self.v_earth * t, t }
+            },
+        }
+    }
+    /// scale x of observed object by length_contraction_factor
     pub fn length_contraction_factor(&self) -> f32 {
         let c = Flight::c();
         let g = gamma(relative_speed(self.v, self.v_earth, c), c);
         1./g
     }
-
-    // current speed of spaceship relative to rest
+    /// current speed of spaceship relative to rest
     pub fn v(& self) -> f32  {
         self.v
     }
-    // current flight phase index
+    /// current flight phase index
     pub fn current_phase(&self) -> usize {
         self.cur_phase
     }
-    // local time in spaceship
+    /// local time in spaceship
     pub fn tau(&self) -> f32 {
         self.tau0 + self.tau_phase
     }
-    // local time on Earth as seen from spaceship
+    /// local time on Earth as seen from spaceship
     pub fn time_earth(&self) -> f32 {
         self.t_earth
     }
-    // speed of earth relative to rest
+    /// speed of earth relative to rest
     pub fn v_earth(&self) -> f32 {
         self.v_earth
     }
-    // in glide phase should ship rotate
+    /// in glide phase should ship rotate
     pub fn rotate_spaceship(&self) -> bool {
         if self.cur_phase >= self.flight_phases.len() {
             return false;
@@ -470,7 +511,7 @@ impl Flight {
             _ => false,
         }
     }
-
+    /// is current phase a glide (no acceleration)
     pub fn is_glide(&self) -> bool {
         if self.cur_phase >= self.flight_phases.len() {
             return false;
@@ -478,7 +519,7 @@ impl Flight {
         matches!(&self.flight_phases[self.cur_phase], FlightPhase::Glide(_glide))
     }
 
-    //debug
+    ///debug
     pub fn phase_data(&self) -> (f32,f32,f32,f32) {
         (self.t_phase, self.a, self.v0 ,self.tau_phase)
     }
