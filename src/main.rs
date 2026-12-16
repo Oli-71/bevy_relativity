@@ -4,6 +4,7 @@ use std::f32::consts::PI;
 mod aspect_ratio;
 
 use aspect_ratio::FixedAspectRatioPlugin;
+use bevy::transform;
 use bevy::{color::palettes::tailwind::*, prelude::*};
 use bevy::window::{WindowResolution};
 
@@ -26,12 +27,15 @@ const Z: f32 = 2.0;
 
 const RADIUS_EARTH: f32 = 0.3;
 const RADIUS_STAR: f32 = 0.2;
+
+/// State of the Application
 #[derive(Resource, Default)]
 struct Simulation {
     flight: Flight,
     tick_number: usize,
 }
 
+/// Timer for Flight, interpreted as local Time (tau) in TickMode system
 #[derive(Resource)]
 struct Clock(Timer);
 
@@ -70,15 +74,23 @@ fn main() {
 #[derive(Component)]
 struct Shape;
 
+#[derive(Clone,Copy)]
 enum AnimationObject  {
     Earthman,
     Spaceman,
 }
 
+enum AnimationPart {
+    Pompom,
+    Cap,
+    Head,
+    Beard,
+}
+
 #[derive(Component)]
 struct AnimationShape {
-    start_position: Vec3,
     object: AnimationObject,
+    part: AnimationPart,
 }
 
 /// marker component for flight objects (e. g. earth, spaceship, traces)
@@ -359,58 +371,100 @@ fn setup_flight(
             Flame,
         ));
     });
-    setup_animation(simulation,commands,meshes,materials);
+    setup_animation(AnimationObject::Earthman, commands,meshes,materials);
+    setup_animation(AnimationObject::Spaceman, commands,meshes,materials);
 }
 
 fn setup_animation(
-    mut simulation: ResMut<Simulation>,
+    animation_object: AnimationObject,
     commands: &mut Commands,
     meshes: &mut ResMut<Assets<Mesh>>,
     materials: &mut ResMut<Assets<StandardMaterial>>,
 ){
-    //Earth Man
-    //Sphere
-    let material_handle_earth_man = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.3, 0.3, 1.),
-        reflectance: 0.02,
-        alpha_mode: AlphaMode::Blend,
-        metallic: 0.9,
-        perceptual_roughness: 0.1,
-        unlit: false,
-        ..default()
-    });
-    let position = Vec3{x:-4.,y:0.,z:Z};
-    commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(0.1))),
-        MeshMaterial3d(material_handle_earth_man),
-        Transform::from_translation(position),
-        FlightObject,
-        AnimationShape{start_position: position, object: AnimationObject::Earthman},
-    ));
+    let (color, x) = match animation_object {
+        AnimationObject::Earthman => (Color::srgb(0.3, 0.3, 1.), -4.),
+        AnimationObject::Spaceman => (Color::srgb(0.7, 0.7, 0.7), 4.)
+    };
 
-    //Space Man
-    let material_handle_space_man = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.7, 0.7, 0.7),
+    let material_handle = materials.add(StandardMaterial {
+        base_color: color,
         reflectance: 0.02,
-        alpha_mode: AlphaMode::Blend,
+        alpha_mode: AlphaMode::Opaque,
         metallic: 0.9,
         perceptual_roughness: 0.1,
         unlit: false,
         ..default()
     });
-    let position = Vec3{x:0.,y:0.,z:Z};
+
+    let material_handle_beard = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.9, 0.9, 0.9),
+        reflectance: 0.02,
+        alpha_mode: AlphaMode::Opaque,
+        metallic: 0.0,
+        perceptual_roughness: 0.8,
+        unlit: false,
+        ..default()
+    });
+
+    let material_handle_head = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.95, 0.8, 0.2),
+        reflectance: 0.02,
+        alpha_mode: AlphaMode::Opaque,
+        metallic: 0.0,
+        perceptual_roughness: 0.8,
+        unlit: false,
+        ..default()
+    });
+
+    let material_handle_nose = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.99, 0.7, 0.2),
+        reflectance: 0.02,
+        alpha_mode: AlphaMode::Opaque,
+        metallic: 0.0,
+        perceptual_roughness: 0.8,
+        unlit: false,
+        ..default()
+    });
+
+    let position = Vec3{x,y:0.,z:Z};
+    
     commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(0.1))),
-        MeshMaterial3d(material_handle_space_man),
+        Mesh3d(meshes.add(Sphere::new(0.45))),
+        MeshMaterial3d(material_handle_head.clone()),
         Transform::from_translation(position),
         FlightObject,
-        AnimationShape{start_position: position, object: AnimationObject::Spaceman},
-    ));
+        AnimationShape{object: animation_object, part: AnimationPart::Head},
+    )).with_children(|parent| {
+        parent.spawn((
+            Mesh3d(meshes.add(Sphere::new(0.1))),
+            MeshMaterial3d(material_handle_nose.clone()),
+            FlightObject,
+            Transform::from_xyz(0.,0.,0.43),
+        ));
+        parent.spawn((
+            Mesh3d(meshes.add(Capsule3d::new(0.32,1.0))),
+            MeshMaterial3d(material_handle_beard.clone()),
+            FlightObject,
+            AnimationShape{object: animation_object, part: AnimationPart::Beard},
+        ));
+        parent.spawn((
+            Mesh3d(meshes.add(Cone::new(0.4,1.))),
+            MeshMaterial3d(material_handle.clone()),
+            FlightObject,
+            AnimationShape{object: animation_object, part: AnimationPart::Cap},
+        ));
+        parent.spawn((
+            Mesh3d(meshes.add(Sphere::new(0.3))),
+            MeshMaterial3d(material_handle.clone()),
+            FlightObject,
+            AnimationShape{object: animation_object, part: AnimationPart::Pompom},
+        ));
+    });
+
 }
 
 ////////////////////////////////////////////
 /// Relativity Flight
-///
  
 fn plot_diagram_time_dilatation(
     my_time: f32,
@@ -886,26 +940,46 @@ fn update_simulation(
     }
 }
 
-
 fn update_animation(
     simulation: ResMut<Simulation>,
     query: Query<(&mut Transform, &AnimationShape)>
 ) {
-    let offset_earth = simulation.flight.tau_earth().sin();
-    let offset_space = simulation.flight.tau_spaceship().sin();
+    let tau_earth = simulation.flight.tau_earth();
+    let tau_spaceship = simulation.flight.tau_spaceship();
+    let (contraction_earthman, contraction_spaceman) = match simulation.flight.tick_mode() {
+        TickMode::Spaceship => (simulation.flight.length_contraction_factor(),1.),
+        _ => (1.,simulation.flight.length_contraction_factor()),
+    };
 
     for (mut t,a) in query {
         
         match a.object {
-            AnimationObject::Earthman => {
-                let position = a.start_position + Vec3{x: offset_earth, y: 0., z:0.};
-                t.translation = position;
-            }
-            AnimationObject::Spaceman => {
-                let position = a.start_position + Vec3{x: offset_space, y: 0., z:0.};
-                t.translation = position;
-            }
+            AnimationObject::Earthman => update_animation_parts(tau_earth, contraction_earthman, &mut t, a),
+            AnimationObject::Spaceman => update_animation_parts(tau_spaceship, contraction_spaceman, &mut t, a)
         }
     }
 }
 
+fn update_animation_parts(tau: f32, contraction: f32, trafo: &mut Transform, a: &AnimationShape) {
+    match a.part {
+        AnimationPart::Head => {
+            trafo.scale = Vec3::new(contraction,1.,1.);
+        }
+        AnimationPart::Beard => {
+            let length = tau/70.;
+            trafo.rotation = Quat::from_rotation_x(-PI/4.);
+            trafo.translation = Vec3::new(0.,-0.1-length/2.,length/2.);
+            trafo.scale = Vec3::new(1.,length,1.);
+        }
+        AnimationPart::Pompom => {
+            let position = Vec3::new(tau.sin(), tau.cos().abs(), 0.);
+            trafo.translation = position;
+        }
+        AnimationPart::Cap => {
+            let translation = Vec3::new(0., 0.5, 0.);
+            *trafo = Transform::from_translation(translation);
+            let rotation = Quat::from_rotation_z(-tau.sin() * 0.8 * PI/2.);
+            trafo.rotate_around(Vec3::new(0.,0.,0.),rotation);
+        }
+    }
+}
