@@ -398,6 +398,11 @@ impl Flight {
         }
     }
 
+    /// local time in spaceship
+    pub fn tau_spaceship(&self) -> f32 {
+        self.tau0 + self.tau_phase
+    }
+
     /// current rest [rest system]
     pub fn space_time_rest(&self) -> SpaceTime {
         SpaceTime {
@@ -407,13 +412,13 @@ impl Flight {
     }
     
     /// earth - as seen currently seen from ship [rest system]
-    pub fn space_time_earth_from_ship(&self) -> SpaceTime {
+    fn space_time_earth_from_ship(&self) -> SpaceTime {
         let p = SpaceTime{x:0., t: self.t_earth};
         inverse_lorentz_transform(p, self.v_earth, Flight::c())
     }
     
     /// earth at it's time seeing the current ship [rest system]
-    pub fn space_time_earth_seeing_ship(&self) -> SpaceTime {
+    fn space_time_earth_seeing_ship(&self) -> SpaceTime {
         let c = Flight::c();
         let ship = SpaceTime { x: self.x, t: self.t0 + self.t_phase };
         let t_prime = lorentz_transform(ship, self.v_earth, c).t;
@@ -433,8 +438,13 @@ impl Flight {
         }
     }
 
+    /// local time on earth
+    pub fn tau_earth(&self) -> f32 {
+        inverse_lorentz_transform(self.space_time_earth(), self.v_earth, Flight::c()).t
+    }
+
     /// star - as seen currently seen from ship [rest system]
-    pub fn space_time_star_from_ship(&self) -> SpaceTime {
+    fn space_time_star_from_ship(&self) -> SpaceTime {
         let ste = self.space_time_earth_from_ship();
         let sts = self.space_time_ship();
 
@@ -457,7 +467,7 @@ impl Flight {
     }
 
     /// star - as seen currently seen from earth [rest system]
-    pub fn space_time_star_from_earth(&self) -> SpaceTime {
+    fn space_time_star_from_earth(&self) -> SpaceTime {
         let c = Flight::c();
         let t_prime = lorentz_transform(self.space_time_earth(), self.v_earth, c).t;
         inverse_lorentz_transform(SpaceTime { x: self.dist_star, t: t_prime }, self.v_earth, c)
@@ -475,6 +485,16 @@ impl Flight {
             },
         }
     }
+
+    /// local time on earth
+    pub fn tau_star(&self) -> f32 {
+        inverse_lorentz_transform(self.space_time_star(), self.v_earth, Flight::c()).t
+    }
+
+    /// speed of earth relative to rest
+    pub fn v_earth(&self) -> f32 {
+        self.v_earth
+    }
     /// scale x of observed object by length_contraction_factor
     pub fn length_contraction_factor(&self) -> f32 {
         let c = Flight::c();
@@ -488,18 +508,6 @@ impl Flight {
     /// current flight phase index
     pub fn current_phase(&self) -> usize {
         self.cur_phase
-    }
-    /// local time in spaceship
-    pub fn tau(&self) -> f32 {
-        self.tau0 + self.tau_phase
-    }
-    /// local time on Earth as seen from spaceship
-    pub fn time_earth(&self) -> f32 {
-        self.t_earth
-    }
-    /// speed of earth relative to rest
-    pub fn v_earth(&self) -> f32 {
-        self.v_earth
     }
     /// in glide phase should ship rotate
     pub fn rotate_spaceship(&self) -> bool {
@@ -517,11 +525,6 @@ impl Flight {
             return false;
         }
         matches!(&self.flight_phases[self.cur_phase], FlightPhase::Glide(_glide))
-    }
-
-    ///debug
-    pub fn phase_data(&self) -> (f32,f32,f32,f32) {
-        (self.t_phase, self.a, self.v0 ,self.tau_phase)
     }
 }
 
@@ -580,7 +583,7 @@ mod tests {
         let phi = rapidity(relative_speed(speed_max, v_e, c), c);
         let expected = 4. * (phi.sinh() - phi) / a + 2. * l * (1. - 1. / phi.cosh());
         while f.tick_spaceship(0.2) {}
-        assert!((f.time_earth() - f.tau() - expected).abs() < 1e-2);
+        assert!((f.time_earth() - f.tau_spaceship() - expected).abs() < 1e-2);
     }
 
     #[test]
