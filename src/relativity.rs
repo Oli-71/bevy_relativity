@@ -1,7 +1,5 @@
 use bevy::math::ops::{sinh, tanh, atanh, asinh, sqrt};
 
-use crate::relativity::FlightPhase::Glide;
-
 fn gamma(v: f32, c: f32) -> f32 {
     1. / sqrt(1. - (v * v) / (c * c))
 }
@@ -427,7 +425,6 @@ impl Flight {
 
     /// earth [rest system]
     pub fn space_time_earth(&self) -> SpaceTime {
-        let c = Flight::c();
         match self.tick_mode {
             TickMode::Earth => self.space_time_earth_seeing_ship(),
             TickMode::Spaceship => self.space_time_earth_from_ship(),
@@ -475,7 +472,6 @@ impl Flight {
 
     /// target star [rest system]
     pub fn space_time_star(&self) -> SpaceTime {
-        let c = Flight::c();
         match self.tick_mode {
             TickMode::Earth => self.space_time_star_from_earth(),
             TickMode::Spaceship => self.space_time_star_from_ship(),
