@@ -20,7 +20,9 @@ use relativity::inverse_lorentz_transform;
 const WIDTH_WINDOW_PIXEL: u32 = 1280;
 const HIGHT_WINDOW_PIXEL: u32 = 720;
 
-const X_DIAGRAM: f32 = -0.3;
+const X_DIAGRAM: f32 = 0.0;
+const Y_DIAGRAM_TO_MODE_SYSTEM: f32 = 1.0;
+const Y_DIAGRAM_TO_STAR: f32 = -4.0;
 const Z_DIAGRAM: f32 = 2.0;
 
 const X_FLIGHT_DIAGRAM: f32 = -8.2;
@@ -39,6 +41,8 @@ const Y_BUTTONS: f32 = Y_ANIMATION + 3.0;
 
 const RADIUS_EARTH: f32 = 0.3;
 const RADIUS_STAR: f32 = 0.2;
+
+const OFFSET_TEXT: f32 = 0.3;
 
 /// State of the Application
 #[derive(Resource, Default)]
@@ -66,7 +70,10 @@ fn main() {
             }),
             MeshPickingPlugin,
         ))
-        .add_plugins(FixedAspectRatioPlugin::new(WIDTH_WINDOW_PIXEL as f32, HIGHT_WINDOW_PIXEL as f32))
+        .add_plugins(FixedAspectRatioPlugin::new(
+            WIDTH_WINDOW_PIXEL as f32,
+            HIGHT_WINDOW_PIXEL as f32,
+        ))
         .init_resource::<Simulation>()
         .insert_resource(Clock(Timer::from_seconds(
             0.02, // time between clock ticks
@@ -331,7 +338,7 @@ fn setup_flight(
     ));
 
     //Ship
-    let material_handle_ship = material(color_ship(), materials);
+    let material_handle_ship = material(color_spaceship(), materials);
 
     let material_handle_flame = materials.add(StandardMaterial {
         base_color: Color::srgba(1.0, 0.6, 0., 0.6),
@@ -399,15 +406,15 @@ fn color_earth() -> Color {
 }
 
 fn color_spaceship() -> Color {
-    Color::srgb(0.7, 0.7, 0.7)
-}
-
-fn color_ship() -> Color {
     Color::Srgba(SILVER)
 }
 
 fn color_star() -> Color {
     Color::srgb(1., 0.3, 0.3)
+}
+
+fn color_time() -> Color {
+    Color::srgb(0.3, 1.0, 0.3)
 }
 
 fn setup_animation(
@@ -418,7 +425,7 @@ fn setup_animation(
 ) {
     let (color, x, create_spaceship) = match animation_object {
         AnimationObject::Earthman => (color_earth(), X_ANIMATION_EARTH, false),
-        AnimationObject::Spaceman => (color_spaceship(), X_ANIMATION_SPACESHIP, true),
+        AnimationObject::Spaceman => (color_spaceship(), X_ANIMATION_SPACESHIP, false),//true),
     };
 
     let material_handle_mode = material(color, materials);
@@ -474,7 +481,8 @@ fn setup_animation(
     };
 
     commands
-        .spawn(( // Head
+        .spawn((
+            // Head
             Mesh3d(meshes.add(Sphere::new(0.45))),
             MeshMaterial3d(material_handle_head.clone()),
             Transform::from_translation(position),
@@ -487,7 +495,7 @@ fn setup_animation(
         .with_children(|parent| {
             parent.spawn((
                 // CapBottom
-                Mesh3d(meshes.add(Torus::new(0.1,0.35))),
+                Mesh3d(meshes.add(Torus::new(0.1, 0.35))),
                 MeshMaterial3d(material_handle_red.clone()),
                 FlightObject,
                 Transform::from_xyz(0., 0.45, 0.),
@@ -498,7 +506,7 @@ fn setup_animation(
             ));
             parent.spawn((
                 // Hair
-                Mesh3d(meshes.add(Torus::new(0.15,0.4))),
+                Mesh3d(meshes.add(Torus::new(0.15, 0.4))),
                 MeshMaterial3d(material_handle_hair.clone()),
                 FlightObject,
                 Transform::from_xyz(0., 0.3, 0.),
@@ -509,7 +517,7 @@ fn setup_animation(
             ));
             parent.spawn((
                 // Collar
-                Mesh3d(meshes.add(Torus::new(0.15,0.4))),
+                Mesh3d(meshes.add(Torus::new(0.15, 0.4))),
                 MeshMaterial3d(material_handle_red.clone()),
                 FlightObject,
                 Transform::from_xyz(0., -0.4, 0.),
@@ -524,17 +532,17 @@ fn setup_animation(
 
             parent.spawn((
                 // Eyebrow left
-                Mesh3d(meshes.add(Capsule3d::new(0.07,0.14))),
+                Mesh3d(meshes.add(Capsule3d::new(0.07, 0.14))),
                 MeshMaterial3d(material_handle_hair.clone()),
                 FlightObject,
-                Transform::from_xyz(-0.2, 0.1, 0.43).with_rotation(Quat::from_rotation_z(PI/2.)),
+                Transform::from_xyz(-0.2, 0.1, 0.43).with_rotation(Quat::from_rotation_z(PI / 2.)),
             ));
             parent.spawn((
                 // Eyebrow right
-                Mesh3d(meshes.add(Capsule3d::new(0.07,0.14))),
+                Mesh3d(meshes.add(Capsule3d::new(0.07, 0.14))),
                 MeshMaterial3d(material_handle_hair.clone()),
                 FlightObject,
-                Transform::from_xyz(0.2, 0.1, 0.43).with_rotation(Quat::from_rotation_z(PI/2.)),
+                Transform::from_xyz(0.2, 0.1, 0.43).with_rotation(Quat::from_rotation_z(PI / 2.)),
             ));
 
             parent.spawn((
@@ -569,7 +577,7 @@ fn setup_animation(
                 },
             ));
             parent.spawn((
-                Mesh3d(meshes.add(Cone::new(0.3, 0.8))),
+                Mesh3d(meshes.add(Cone::new(0.3, 1.0))),
                 MeshMaterial3d(material_handle_red.clone()),
                 FlightObject,
                 AnimationShape {
@@ -588,15 +596,16 @@ fn setup_animation(
             ));
             if create_spaceship {
                 parent.spawn((
-                    Mesh3d(meshes.add(Cylinder::new(2.,1.3))),
+                    Mesh3d(meshes.add(Cylinder::new(2., 1.3))),
                     MeshMaterial3d(material_handle_ship.clone()),
-                    Transform::from_rotation(Quat::from_rotation_z(PI/2.)),
+                    Transform::from_rotation(Quat::from_rotation_z(PI / 2.)),
                     FlightObject,
                 ));
                 parent.spawn((
-                    Mesh3d(meshes.add(Cone::new(2.,1.3))),
+                    Mesh3d(meshes.add(Cone::new(2., 1.3))),
                     MeshMaterial3d(material_handle_ship.clone()),
-                    Transform::from_xyz(1.3,0.0,0.0).with_rotation(Quat::from_rotation_z(-PI/2.)),
+                    Transform::from_xyz(1.3, 0.0, 0.0)
+                        .with_rotation(Quat::from_rotation_z(-PI / 2.)),
                     FlightObject,
                 ));
                 parent.spawn((
@@ -860,7 +869,23 @@ fn draw_3d_gizmo_text(text: &str, position: Vec3, color: Color, gizmos: &mut Giz
     draw_3d_gizmo_text_rotated(text, position, color, Quat::IDENTITY, gizmos);
 }
 
-fn draw_3d_gizmo_text_rotated(text: &str, position: Vec3, color: Color, rotation: Quat, gizmos: &mut Gizmos) {
+fn draw_3d_gizmo_vertical_text(text: &str, position: Vec3, color: Color, gizmos: &mut Gizmos) {
+    draw_3d_gizmo_text_rotated(
+        text,
+        position,
+        color,
+        Quat::from_rotation_z(PI / 2.),
+        gizmos,
+    );
+}
+
+fn draw_3d_gizmo_text_rotated(
+    text: &str,
+    position: Vec3,
+    color: Color,
+    rotation: Quat,
+    gizmos: &mut Gizmos,
+) {
     gizmos.text(
         Isometry3d::new(position, rotation),
         text,
@@ -872,61 +897,129 @@ fn draw_3d_gizmo_text_rotated(text: &str, position: Vec3, color: Color, rotation
 
 fn update_standard_gizmos(gizmos: &mut Gizmos) {
     draw_3d_gizmo_text(
-        "Space",
-        point2(SpaceTime { x: 45., t: 2.3 }), 
-        Color::srgb(1.0, 1.0, 1.0), 
-        gizmos);
+        "Earth's\nPerspective",
+        Vec3::new(X_ANIMATION_EARTH, Y_BUTTONS + 0.8, Z_ANIMATION),
+        color_spaceship(),
+        gizmos,
+    );
 
-    gizmos.arrow(
-        point2(SpaceTime{ x: 40., t: 4.}),
-        point2(SpaceTime{x: 50., t: 4.}), 
-        Color::srgb(1.0, 1.0, 1.0));
+    draw_3d_gizmo_text(
+        "Spaceship's\nPerspective",
+        Vec3::new(X_ANIMATION_SPACESHIP, Y_BUTTONS + 0.8, Z_ANIMATION),
+        color_spaceship(),
+        gizmos,
+    );
+}
 
+fn update_init_gizmos(gizmos: &mut Gizmos) {
+    let x = X_ANIMATION_EARTH + (X_ANIMATION_SPACESHIP - X_ANIMATION_EARTH) * 0.5 + 0.5;
+    draw_3d_gizmo_text(
+"Flight to Proxima Centauri
 
-    draw_3d_gizmo_text_rotated(
-        "Time",
-        point2(SpaceTime { x: 46.7, t: 10. }), 
-        Color::srgb(0.0, 1.0, 0.0),
-        Quat::from_rotation_z(PI/2.), 
-        gizmos);
+From Spaceship's Perspective,
+the space and time axes change
+depending on the relative velocity.
 
-    gizmos.arrow(
-        point2(SpaceTime{ x: 45., t: 5.}),
-        point2(SpaceTime{x: 45., t: 15.}), 
-        Color::srgb(0.0, 1.0, 0.0));
+The Lines of Simultaneity are the key
+to understanding the twin paradox.",
+        Vec3::new(x, Y_BUTTONS - 2., Z_ANIMATION),
+        color_spaceship(),
+        gizmos,
+    );
 }
 
 fn update_gizmos(simulation: Res<Simulation>, mut gizmos: Gizmos) {
-    
     update_standard_gizmos(&mut gizmos);
-    
+
     if simulation.flight.tau_earth() == 0. {
+        // simulation has not yet started
+        update_init_gizmos(&mut gizmos);
         return;
     }
 
-    // position of spaceship in space and time
-    let space_time_ship = simulation.flight.space_time_ship();
-    // earth seen from ship
-    let space_time_earth = simulation.flight.space_time_earth();
+    // gizmos at simulation time
 
-    // simultaneity plane
-    gizmos.line(
-        point2(space_time_ship),
-        point2(space_time_earth),
-        Color::WHITE,
+    let color_space = Color::WHITE;
+    let color_time = color_time();
+
+    // Headline
+    let x = X_ANIMATION_EARTH + (X_ANIMATION_SPACESHIP - X_ANIMATION_EARTH) * 0.5;
+    draw_3d_gizmo_text(
+        "Flight to Proxima Centauri",
+        Vec3::new(x, Y_BUTTONS + 1.5, Z_ANIMATION),
+        color_spaceship(),
+        &mut gizmos,
     );
 
-    // coordinate system
-    let (space_time, v) = match simulation.flight.tick_mode() {
+    // Minkowski axes
+    draw_3d_gizmo_text(
+        "Space",
+        point2(SpaceTime { x: 45., t: 2.3 }),
+        Color::srgb(1.0, 1.0, 1.0),
+        &mut gizmos,
+    );
+
+    gizmos.arrow(
+        point2(SpaceTime { x: 40., t: 4. }),
+        point2(SpaceTime { x: 50., t: 4. }),
+        Color::srgb(1.0, 1.0, 1.0),
+    );
+
+    draw_3d_gizmo_vertical_text(
+        "Time",
+        point2(SpaceTime { x: 46.7, t: 10. }),
+        color_time,
+        &mut gizmos,
+    );
+
+    gizmos.arrow(
+        point2(SpaceTime { x: 45., t: 5. }),
+        point2(SpaceTime { x: 45., t: 15. }),
+       color_time,
+    );
+
+    // position of spaceship in space and time
+    let space_time_ship = simulation.flight.space_time_ship();
+    let point_ship = point2(space_time_ship);
+    // earth
+    let space_time_earth = simulation.flight.space_time_earth();
+    let point_earth = point2(space_time_earth);
+    // star
+    let space_time_star = simulation.flight.space_time_star();
+    let point_star = point2(space_time_star);
+
+    // simultaneity plane
+    gizmos.line(point_ship,point_earth,Color::WHITE);
+
+    let insert_at = point_earth.midpoint(point_star) + Vec3::new(0.0,OFFSET_TEXT,-OFFSET_TEXT);
+    let dir = (point_star - point_earth).normalize();
+    draw_3d_gizmo_text_rotated("Simultaneity", 
+        insert_at,
+        color_spaceship(),
+        Quat::from_rotation_arc(Vec3::new(1.,0.,0.), dir), 
+        &mut gizmos);
+
+    // coordinate system symbol 
+    // of current tick_mode system
+    let (space_time_cur_mode, v, my_system, other_system) = match simulation.flight.tick_mode() {
         TickMode::Earth => (
-            simulation.flight.space_time_earth(),
+            space_time_earth,
             simulation.flight.v_earth(),
+            "Earth",
+            "Spaceship",
         ),
         TickMode::Spaceship => (
-            simulation.flight.space_time_ship(),
+            space_time_ship,
             simulation.flight.v(),
+            "Spaceship",
+            "Earth",
         ),
-        TickMode::Rest => (simulation.flight.space_time_rest(), 0.0),
+        TickMode::Rest => (
+            simulation.flight.space_time_rest(),
+            0.0,
+            "Rest",
+            "Spaceship",
+        ),
     };
 
     let c = Flight::c();
@@ -935,13 +1028,31 @@ fn update_gizmos(simulation: Res<Simulation>, mut gizmos: Gizmos) {
     let t_axis = direction(inverse_lorentz_transform(t1, v, c));
     let x_axis = direction(inverse_lorentz_transform(x1, v, c));
 
-    let origin = point2(space_time);
-
-    let color_space = Color::WHITE;
-    let color_time = Color::srgb(0.0, 1.0, 0.0);
+    let origin = point2(space_time_cur_mode);
 
     gizmos.arrow(origin, origin + x_axis, color_space);
     gizmos.arrow(origin, origin + t_axis, color_time);
+
+    // time dilatation diagrams
+    let p = Vec3::new(X_DIAGRAM + 1.3, Y_DIAGRAM_TO_STAR - OFFSET_TEXT, Z_DIAGRAM);
+    let text = &format!("{} Time ->", my_system);
+    draw_3d_gizmo_text(text, p, color_time, &mut gizmos);
+
+    let p = Vec3::new(X_DIAGRAM - OFFSET_TEXT, Y_DIAGRAM_TO_STAR + 1., Z_DIAGRAM);
+    let text = &format!(" Star - {} Time", my_system);
+    draw_3d_gizmo_vertical_text(text, p, color_time, &mut gizmos);
+
+    let p = Vec3::new(
+        X_DIAGRAM + 1.3,
+        Y_DIAGRAM_TO_MODE_SYSTEM + OFFSET_TEXT,
+        Z_DIAGRAM,
+    );
+    let text = &format!("{} Time ->", my_system);
+    draw_3d_gizmo_text(text, p, color_time, &mut gizmos);
+
+    let p = Vec3::new(X_DIAGRAM - OFFSET_TEXT, Y_DIAGRAM_TO_MODE_SYSTEM, Z_DIAGRAM);
+    let text = &format!("{} - {} Time", other_system, my_system);
+    draw_3d_gizmo_vertical_text(text, p, color_time, &mut gizmos);
 }
 
 fn update_simulation(
@@ -1027,7 +1138,7 @@ fn update_simulation(
             tau_earth,
             color_spaceship,
             color_earth,
-            1.,
+            Y_DIAGRAM_TO_MODE_SYSTEM,
             &mut commands,
             &mut meshes,
             &mut materials,
@@ -1049,7 +1160,7 @@ fn update_simulation(
             tau_spaceship,
             color_earth,
             color_spaceship,
-            1.,
+            Y_DIAGRAM_TO_MODE_SYSTEM,
             &mut commands,
             &mut meshes,
             &mut materials,
@@ -1095,7 +1206,7 @@ fn update_simulation(
             tau_star,
             color_spaceship,
             color_star,
-            -4.,
+            Y_DIAGRAM_TO_STAR,
             &mut commands,
             &mut meshes,
             &mut materials,
@@ -1108,7 +1219,7 @@ fn update_simulation(
             tau_star,
             color_earth,
             color_star,
-            -4.,
+            Y_DIAGRAM_TO_STAR,
             &mut commands,
             &mut meshes,
             &mut materials,
@@ -1190,10 +1301,10 @@ fn update_animation_parts(tau: f32, contraction: f32, trafo: &mut Transform, a: 
             trafo.translation = position;
         }
         AnimationPart::Cap => {
-            let translation = Vec3::new(0., 0.7, 0.);
+            let translation = Vec3::new(0., 0.8, 0.);
             *trafo = Transform::from_translation(translation);
             let rotation = Quat::from_rotation_z(-tau.sin() * 0.8 * PI / 2.);
-            trafo.rotate_around(Vec3::new(0., 0.4, 0.), rotation);
+            trafo.rotate_around(Vec3::new(0., 0.35, 0.), rotation);
         }
         AnimationPart::CapBottom => {
             let translation = Vec3::new(0., 0.45, 0.);
@@ -1201,7 +1312,7 @@ fn update_animation_parts(tau: f32, contraction: f32, trafo: &mut Transform, a: 
             let rotation = Quat::from_rotation_z(-tau.sin() * 0.22 * PI / 2.);
             trafo.rotate_around(Vec3::new(0., 0.35, 0.), rotation);
         }
-         AnimationPart::Hair => {
+        AnimationPart::Hair => {
             let translation = Vec3::new(0., 0.3, 0.);
             *trafo = Transform::from_translation(translation);
             let rotation = Quat::from_rotation_z(-tau.sin() * 0.1 * PI / 2.);
