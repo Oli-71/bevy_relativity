@@ -934,15 +934,20 @@ fn update_standard_gizmos(gizmos: &mut Gizmos) {
 fn update_init_gizmos(gizmos: &mut Gizmos) {
     let x = X_ANIMATION_EARTH + (X_ANIMATION_SPACESHIP - X_ANIMATION_EARTH) * 0.5 + 0.5;
     draw_3d_gizmo_text(
-"Flight to Proxima Centauri
+"> Relativistic Flight to Proxima Centauri <
 
-From Spaceship's Perspective,
-the space and time axes change
-depending on the relative velocity.
+Start Spaceship's Perspective
+and see how the space and time axes 
+of the little spaceship change
+depending on the relative 
+velocity to Earth.
 
-The Lines of Simultaneity are the key
-to understanding the twin paradox.",
-        Vec3::new(x, Y_BUTTONS - 2., Z_ANIMATION),
+Lines of Simultaneity depend on
+the perspective. This is the key
+to understanding the twin paradox.
+
+Enjoy!",
+        Vec3::new(x, Y_BUTTONS - 4., Z_ANIMATION),
         color_spaceship(),
         gizmos,
     );
