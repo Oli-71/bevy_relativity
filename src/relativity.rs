@@ -482,7 +482,7 @@ impl Flight {
         }
     }
 
-    /// local time on earth
+    /// local time on star
     pub fn tau_star(&self) -> f32 {
         inverse_lorentz_transform(self.space_time_star(), self.v_earth, Flight::c()).t
     }

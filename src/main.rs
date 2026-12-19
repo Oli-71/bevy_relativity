@@ -100,7 +100,7 @@ fn main() {
 #[derive(Component)]
 struct Shape;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum AnimationObject {
     Earthman,
     Spaceman,
@@ -276,6 +276,19 @@ fn start_flight_spaceship(
         &mut materials,
     );
 }
+
+/*fn start_man_reaction(
+    press: On<PointerPress>,
+    mut men: Query<&mut AnimationShape>,
+    trafos: Query<(&mut Transform, &AnimationShape)>,
+) {
+    let man = men.get_mut(press.entity).unwrap();
+    for (mut trafo_man, a) in trafos {
+        if man.object == a.object {
+            trafo_man.rotate_y(PI/2.);
+        }    
+    }
+}*/
 
 fn setup_flight(
     mode: TickMode,
@@ -517,10 +530,10 @@ fn setup_animation(
             ));
             parent.spawn((
                 // Collar
-                Mesh3d(meshes.add(Torus::new(0.15, 0.4))),
+                Mesh3d(meshes.add(Torus::new(0.15, 0.39))),
                 MeshMaterial3d(material_handle_red.clone()),
                 FlightObject,
-                Transform::from_xyz(0., -0.4, 0.),
+                Transform::from_xyz(0., -0.5, 0.),
             ));
             parent.spawn((
                 // Nose
@@ -528,6 +541,13 @@ fn setup_animation(
                 MeshMaterial3d(material_handle_nose.clone()),
                 FlightObject,
                 Transform::from_xyz(0., -0.1, 0.43),
+            ));
+            parent.spawn((
+                // Smile
+                Mesh3d(meshes.add(Cone::new(0.21,0.1))),
+                MeshMaterial3d(material_handle_red.clone()),
+                FlightObject,
+                Transform::from_xyz(0., -0.14, 0.37).with_rotation(Quat::from_rotation_x(PI/2.)),
             ));
 
             parent.spawn((
@@ -565,7 +585,7 @@ fn setup_animation(
                 Mesh3d(meshes.add(ConicalFrustum::default())),
                 MeshMaterial3d(material_handle_red.clone()),
                 FlightObject,
-                Transform::from_xyz(0., -0.5, 0.),
+                Transform::from_xyz(0., -0.58, 0.),
             ));
             parent.spawn((
                 Mesh3d(meshes.add(Capsule3d::new(0.32, 1.0))),
@@ -619,7 +639,7 @@ fn setup_animation(
                     Transform::from_xyz(0.1, 0.1, 1.3),
                 ));
             }
-        });
+        })/*.observe(start_man_reaction)*/;
 }
 
 ////////////////////////////////////////////
